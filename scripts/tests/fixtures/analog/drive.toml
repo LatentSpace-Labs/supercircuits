@@ -1,0 +1,30 @@
+# Made-up: 16-bit 1 MSPS SAR driven through 1 kohm / 1 nF, and a 1 MHz photodiode TIA.
+name = "drive fixture"
+
+[[sar_drive]]
+name = "ADC1"
+bits = 16
+t_acq = 290e-9
+r = 1000
+c = 1e-9
+c_sample = 30e-12
+v_ref = 5
+adc_source = "EXAMPLE-ADC datasheet rev A"
+
+[[tia]]
+name = "PD monitor"
+rf = 2320
+cf = 62e-12
+c_in = 27.5e-12
+gbw = 50e6
+bw_req = 1e6
+fs = 1e6
+gbw_source = "from memory"
+c_in_source = "EXAMPLE-PD datasheet rev A"
+
+[[range]]
+name = "PD monitor"
+full_scale = 2.5
+bits = 12
+signal_min = 2.32e-3
+resolution_req_pct = 1

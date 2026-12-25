@@ -1,0 +1,41 @@
+# Design ledger for the fan controller example (a made-up board).
+# One place for every number the BOM, the schematic and the models share.
+# Run: python3 scripts/ledger_check.py --bom examples/fan-controller/bom.csv --ledger examples/fan-controller/ledger.toml --policy examples/fan-controller/policy.toml
+
+[params.R_sense]
+value = 0.02           # ohm: 10 A limit = 2.0 V trip / (gain 10 x 0.02 ohm)
+source = "calc: REQ-P3 current limit 10 A, U4 gain 10, MCU trip 2.0 V"
+tolerance = 0.02
+used_in = [{ file = "model.py", pattern = 'Rsense=([0-9.eE+-]+)' }]
+
+[params.adc_codes]
+value = 16384          # U3 has a 14-bit ADC
+source = "datasheet: EXM3214 (U3), ADC resolution"
+bom_ref = "U3"
+mpn = "EXM3214-T"
+used_in = [{ file = "model.py", pattern = 'lsb=3\.3/([0-9]+)' }]
+
+[params.L_loop]
+value = 5e-9           # H, switching power loop (C1-Q1-D1)
+source = "assumption"
+retire_by = "layout: extract power-loop inductance from the routed board"
+
+[networks.sense]
+refs = "R1-R4"
+topology = "parallel"
+param = "R_sense"
+
+# Worst-case stresses, checked against policy.toml's derating profile with --policy.
+[stress.Q1_vds]
+ref = "Q1"
+kind = "semiconductor_voltage"
+applied = 33.0          # V, TVS D2 clamp on a 24 V input surge
+rated = 60.0            # V, EXQ6015 VDS max
+source = "analysis: clamp voltage of D2 at surge current"
+
+[stress.C1_voltage]
+ref = "C1"
+kind = "capacitor_ceramic_voltage"
+applied = 26.4          # V, maximum steady input (24 V + 10 %)
+rated = 50.0
+source = "spec: REQ-P1 input 24 V +/-10 %"

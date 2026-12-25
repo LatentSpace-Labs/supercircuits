@@ -1,0 +1,79 @@
+# Made-up processor core: two crystals, a supervisor, a watchdog and three sequenced rails.
+name = "core fixture"
+
+[[crystal]]
+name = "LSE"
+f = 32768
+c_load = 7e-12
+c_stray = 5e-12
+esr = 70e3
+c0 = 1.5e-12
+gm_crit_max = 0.56e-6
+xtal_source = "EXAMPLE-X1 datasheet rev A"
+mcu_source = "EXAMPLE-MCU datasheet rev B, LSE table, low drive"
+
+[[crystal]]
+name = "HSE"
+f = 8e6
+c_load = 10e-12
+c_stray = 5e-12
+esr = 200
+c0 = 7e-12
+gm_crit_max = 1e-3
+v_pp = 1.0
+dl_max = 100e-6
+xtal_source = "EXAMPLE-X2 datasheet rev A"
+mcu_source = "EXAMPLE-MCU datasheet rev B, HSE table"
+
+[[supervisor]]
+name = "3V3 supervisor"
+rail_nom = 3.3
+rail_tol_pct = 5
+v_th_nom = 2.93
+v_th_tol_pct = 2.5
+device_v_min = 1.7
+device_source = "EXAMPLE-MCU datasheet rev B"
+supervisor_source = "EXAMPLE-SUP datasheet rev A"
+
+[[watchdog]]
+name = "IWDG"
+timeout_nom = 0.1
+osc_tol_pct = 40
+feed_max = 0.05
+fault_time_max = 0.2
+reset_to_safe = 0.01
+source = "EXAMPLE-MCU datasheet rev B, LSI accuracy"
+
+[[rail]]
+name = "core"
+t_start = 0
+ramp = 1e-3
+ramp_min = 0.2e-3
+ramp_max = 50e-3
+rule_source = "EXAMPLE-FPGA datasheet rev C"
+
+[[rail]]
+name = "aux"
+t_start = 0.2e-3
+ramp = 1e-3
+t_fall = 0
+fall = 2e-3
+
+[[rail]]
+name = "io"
+t_start = 0.1e-3
+ramp = 0.5e-3
+t_fall = 0
+fall = 5e-3
+
+[[order]]
+first = "core"
+then = "aux"
+phase = "up"
+source = "EXAMPLE-FPGA datasheet rev C"
+
+[[order]]
+first = "io"
+then = "aux"
+phase = "down"
+source = "EXAMPLE-FPGA datasheet rev C"

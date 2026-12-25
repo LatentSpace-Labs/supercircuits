@@ -1,0 +1,17 @@
+# Made-up pulsed stage: 1 us design asked to run 20 us pulses at the same rate.
+name = "pulse stretch"
+[pulse]
+i_pulse = 40
+t_pulse = 20e-6
+rep_rate = 500
+v_bank = 48
+c_bank = 40e-6
+c_retention = 0.4
+r_loop = 0.1
+r_charge = 100
+v_supply = 48
+supply_i_avg_max = 0.5
+[load]
+v_load = 30
+[device]
+i_pulse_rated = 160

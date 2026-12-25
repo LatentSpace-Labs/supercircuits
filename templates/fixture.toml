@@ -1,0 +1,169 @@
+# design/fixture.toml - the test fixture, checked by scripts/fixture_check.py and run by scripts/fixture_run.py.
+# Every value is a placeholder showing the format. Millimetres from the board's top left corner seen from the top, x right, y down.
+
+name = "example controller, end-of-line fixture"
+board = "hw/example.kicad_pcb"       # pads, nets, holes and parts are read from it
+rev = "A"
+
+[fixture]
+side = "bottom"                      # the side that the probes touch: the one with fewer and lower parts
+ground = ["GND"]
+gap = 8.3                            # probe plate to board when clamped
+gap_tol = 0.3                        # board bow, plate and spacer tolerances
+gap_source = "PLACEHOLDER: spacer drawing"
+below = 3.0                          # tallest thing on the probed side, solder joints and leads included
+below_source = "PLACEHOLDER: datasheets"
+clamp_n = 200
+clamp_source = "PLACEHOLDER: clamp maker's datasheet"
+seconds_max = 90
+# keyed = "block at J1 stops a board that is turned round"     # when the tooling holes alone do not
+
+[probe_type.small]                   # copy from the drawing of the maker you buy from: probes sold under one name differ
+tip = 1.0                            # diameter of the tip
+body = 1.4                           # diameter that needs room beside parts: receptacle
+hole = 1.4                           # what is drilled into the plate for it
+pitch = 1.91                         # closest two of them may stand
+stands = 10.0                        # tip above the plate, not pressed
+working = 1.7                        # travel that the maker recommends
+travel = 2.5                         # full travel
+force = 1.0                          # N at the working travel
+amps = 3.0
+wobble = 0.1                         # tip against its hole
+source = "PLACEHOLDER: maker, drawing, revision"
+
+[[pin]]                              # tooling pins in holes without copper, far apart, not symmetrical
+at = [4, 4]
+d = 3.1
+[[pin]]
+at = [96, 40]
+d = 3.1
+
+[[probe]]
+net = "GND"
+at = "TP1"                           # test point, or REF.PIN for a through-hole joint (nth = 2 for its second pad); [x, y] before layout
+type = "small"
+amps = 0.5                           # what flows through this probe; count = 2 when two stand on the same net and share it
+to = "PSU minus"
+wire = "0.5 mm2 black"
+[[probe]]
+net = "GND"
+at = "TP2"
+type = "small"
+to = "DMM minus"
+[[probe]]
+net = "+24V"
+at = "TP3"
+type = "small"
+amps = 0.5
+to = "PSU plus"
+[[probe]]
+net = "+5V"
+at = "TP4"
+type = "small"
+to = "DMM plus"
+
+[[cable]]                            # nets reached through a connector and its mating cable instead of a probe
+net = "RS485_A"
+ref = "J3"
+
+[[fast]]                             # nets that no probe may load: edges, high impedance, RF
+net = "SW*"
+instead = "seen in the output ripple at J2"
+
+[[support]]                          # on = "press": pushes on the free side, opposite the probes. on = "probe": holds the board on the probed side
+on = "press"
+at = [50, 20]
+d = 5
+
+[safety]
+interlock = "PLACEHOLDER: lid switch in the supply's enable line"     # needed above policy interlock_v
+discharge = "PLACEHOLDER: bleeder and lamp"
+stop = "PLACEHOLDER: mains switch at the front"
+
+[[supply]]
+net = "+24V"
+volts = 24
+limit_a = 0.3
+source = "PLACEHOLDER: predicted current, analysis report"
+
+[[instrument]]
+name = "psu"
+visa = "TCPIP::192.0.2.10::INSTR"
+off = ["OUTP OFF"]                   # sent however the test ends
+source = "PLACEHOLDER: datasheet"
+[[instrument]]
+name = "dmm"
+visa = "USB0::0x0000::0x0000::INSTR"
+off = []
+source = "PLACEHOLDER: datasheet"
+
+# The steps, in order. kind: contact | unpowered | power | program | measure | manual | off
+# do = commands sent, read = one command that answers with a number, ask = a question for the operator, by = instrument if there is no read.
+[[step]]
+name = "contact"
+kind = "contact"
+finds = "board not seated, worn probe"
+net = "GND"
+read = ["dmm", "MEAS:RES?"]
+limits = [0, 2]
+expect = 0.3
+unit = "ohm"
+error = 0.2                          # of this reading, wiring included
+seconds = 2
+source = "PLACEHOLDER: two probes and wiring in series through the ground plane"
+[[step]]
+name = "24 V input, short to ground"
+kind = "unpowered"
+finds = "solder bridge, reversed diode or capacitor"
+net = "+24V"
+read = ["dmm", "MEAS:RES?"]
+limits = [2000, 20000]               # an upper limit too: a probe that does not touch reads open
+expect = 9800
+unit = "ohm"
+error = 50
+seconds = 2
+source = "PLACEHOLDER: parts across the input"
+[[step]]
+name = "24 V on"
+kind = "power"
+finds = "wrong or damaged part that draws current"
+net = "+24V"
+do = [["psu", "VOLT 24"], ["psu", "CURR 0.3"], ["psu", "OUTP ON"]]
+wait = 0.5
+read = ["psu", "MEAS:CURR?"]
+limits = [0.03, 0.08]
+expect = 0.05
+unit = "A"
+error = 0.002
+seconds = 2
+source = "PLACEHOLDER: analysis report"
+[[step]]
+name = "5 V rail"
+kind = "measure"
+finds = "wrong feedback resistor, dead converter"
+net = "+5V"
+read = ["dmm", "MEAS:VOLT:DC?"]
+limits = [4.85, 5.15]
+expect = 5.0
+unit = "V"
+error = 0.003
+seconds = 1
+covers = ["REQ-O1"]
+source = "PLACEHOLDER: worst-case analysis"
+[[step]]
+name = "lights"
+kind = "manual"
+finds = "LED reversed or missing"
+ask = "Is the green LED lit?"
+seconds = 5
+[[step]]
+name = "off"
+kind = "off"
+finds = "leaves the board safe to lift"
+do = [["psu", "OUTP OFF"]]
+seconds = 1
+
+# [proven]                           # when the fixture has told good from bad: references/proving.md
+# by = "name"
+# date = "2026-01-31"
+# record = "test/fixture/proving-A.md"

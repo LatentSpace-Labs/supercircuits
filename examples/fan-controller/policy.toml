@@ -1,0 +1,91 @@
+# design/policy.toml - team rules the skills read instead of hard-coding numbers.
+# Copy to design/policy.toml and edit. Every number here should have a reason in its comment.
+
+[project]
+derating_profile = "industrial"   # commercial | industrial | high_rel (pick per product, record why in spec.md)
+ipc_class = 2                     # IPC-6012 / IPC-A-610 class the fab and assembler build to (1, 2 or 3)
+fab = "TBD"                       # fab house; its capability sheet goes in design/fab-capabilities.md
+assembler = "TBD"
+
+# Derating = max fraction of the datasheet rating used at worst-case conditions.
+# high_rel follows NASA Preferred Practice PD-ED-1201 Table 1 (capacitor V 60%, resistor P 60%,
+# semiconductor P 50% / V 75% / Tj 110 C, IC supply V 80% / P 75% / Tj 100 C, relay+connector I 50%).
+# commercial and industrial are common industry starting points, not a standard: tune them with your QA owner.
+[derating.commercial]
+capacitor_ceramic_voltage = 0.8
+capacitor_tantalum_voltage = 0.5   # tantalum (MnO2) is routinely derated about 50% for surge reliability
+capacitor_electrolytic_voltage = 0.8
+capacitor_film_voltage = 0.8
+resistor_power = 0.7
+semiconductor_power = 0.7
+semiconductor_voltage = 0.85
+semiconductor_current = 0.8
+ic_supply_voltage = 0.9
+connector_current = 0.8
+inductor_current = 0.8
+tj_max_c = 125
+
+[derating.industrial]
+capacitor_ceramic_voltage = 0.7
+capacitor_tantalum_voltage = 0.5
+capacitor_electrolytic_voltage = 0.8
+capacitor_film_voltage = 0.7
+resistor_power = 0.6
+semiconductor_power = 0.6
+semiconductor_voltage = 0.8
+semiconductor_current = 0.75
+ic_supply_voltage = 0.85
+connector_current = 0.7
+inductor_current = 0.75
+tj_max_c = 115
+
+[derating.high_rel]
+capacitor_ceramic_voltage = 0.6
+capacitor_tantalum_voltage = 0.5
+capacitor_electrolytic_voltage = 0.6
+capacitor_film_voltage = 0.6
+resistor_power = 0.6
+semiconductor_power = 0.5
+semiconductor_voltage = 0.75
+semiconductor_current = 0.75
+ic_supply_voltage = 0.8
+connector_current = 0.5
+inductor_current = 0.5
+tj_max_c = 110
+
+[supply]
+min_stock_multiple = 10        # stock at each distributor >= this x build quantity
+min_distributors = 2
+build_quantity = 10
+
+[verification]
+model_vs_handcalc_max_gap = 0.2    # relative gap that stops work until explained
+measured_vs_predicted_max_gap = 0.2
+assumed_parasitic_corners = [0.5, 1.0, 2.0]   # multipliers every assumed parasitic is swept over
+
+[bom]
+ignore_designator_gaps = false   # true for large boards where gaps are normal; changelog still records removals
+
+# Risk tier sets how much process a change gets (see using-supercircuits).
+[tiers.T0]
+name = "question or estimate"
+required = []
+[tiers.T1]
+name = "small change to a proven design"
+required = ["managing-design-changes", "running-design-reviews"]
+[tiers.T2]
+name = "new circuit block or board"
+required = ["brainstorming-hardware", "writing-hardware-plans", "selecting-components", "verifying-by-analysis", "running-design-reviews", "releasing-for-fabrication"]
+[tiers.T3]
+name = "safety-critical, high power/voltage, or > 1 GHz / > 1 Gb/s"
+required = ["brainstorming-hardware", "writing-hardware-plans", "selecting-components", "verifying-by-analysis", "layout-for-performance", "running-design-reviews", "releasing-for-fabrication", "planning-bringup-and-test"]
+independent_review = true
+
+[review.roles]
+# Who signs which review. Names or roles; a person may hold several.
+schematic = ["design EE", "second EE"]
+layout = ["design EE", "PCB designer", "SI/PI or power owner if T3"]
+dfx = ["PCB designer", "CM/fab DFM contact", "test engineer"]
+compliance = ["compliance owner"]
+firmware_pinmap = ["firmware lead"]
+mechanical = ["mechanical engineer"]

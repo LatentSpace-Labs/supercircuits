@@ -1,0 +1,68 @@
+switch model fitted to datasheet curves, and the check that it matches them
+* For a switch whose maker's model you cannot get. Copy to analysis/spice/, replace every number, run: ngspice -b switch-model.cir
+* The numbers here are a MADE-UP part. How to fit and what to report: verifying-by-analysis/references/spice-practice.md
+*
+* Fit in this order, each from its own figure:
+*   vt, gm   output curves in saturation (figure "ID vs VDS")        kt, vk   on-resistance against VGS
+*   cgs      Ciss - Crss                                             crss0, crssh, vr   Crss against VDS, at 0 V and at the bus
+*   coss0, cossh, vo   Coss - Crss against VDS                       rg       internal gate resistance
+* Hot or cold corner: scale gm and kt from the "normalised on-resistance" and transfer figures, vt from the threshold figure.
+
+.subckt swfit d g s params: vt=1.6 gm=45 kt=165 vk=0.7 cgs=850p crss0=130p crssh=8p vr=4 coss0=750p cossh=190p vo=12 rg=0.6
+Rg g gi {rg}
+* over: gate drive above threshold, rounded so that the solver finds no corner
+.func over(v) {0.15*ln(1+exp(max(min((v-vt)/0.15,60),-60)))+1e-9}
+.func isat(v) {gm*over(v)}
+.func gon(v) {kt*over(v)/(over(v)+vk)}
+* the second half is conduction from source to drain with the gate as in an e-mode GaN part; for silicon add a body diode
+Bch d s I = V(d,s)>=0 ? isat(V(gi,s))*tanh(V(d,s)*gon(V(gi,s))/isat(V(gi,s))) : -isat(V(gi,d))*tanh(-V(d,s)*gon(V(gi,d))/isat(V(gi,d)))
+Rleak d s 10meg
+* charges, not capacitances: the integral of each curve C(v) = ch + (c0-ch)/(1+v/v0)
+.func qj(v,c0,ch,v0) {ch*v+(c0-ch)*v0*ln(1+max(v,-0.8*v0)/v0)}
+Cgs gi s {cgs}
+Cgd d gi Q='qj(V(d,gi),crss0,crssh,vr)'
+Cds d s Q='qj(V(d,s),coss0,cossh,vo)'
+.ends
+
+* 1. output curves
+Vd d1 0 0
+Vg g1 0 5
+X1 d1 g1 0 swfit
+* 2. gate charge: 10 mA into the gate from 0.2 us on, 15 A load from a 50 V bus, so 1 us is 10 nC.
+*    Until then the gate is held at 0 while the drain rises to the bus: its charge would lift a floating gate
+Vb b 0 50
+Il b d2 15
+Dc d2 b dideal
+.model dideal d(is=1e-12 n=0.5)
+Ig 0 g2 pwl(0 0 200n 0 201n 10m)
+* Rhold only gives the solver a DC path for the gate
+Rhold g2 0 1g
+Bhold g2 0 I = time<200n ? V(g2)*10 : 0
+X2 d2 g2 0 swfit
+* 3. output charge: 0 to 50 V in 1 us with the gate at 0
+Vr r 0 pwl(0 0 1u 50 3u 50)
+X3 r 0 0 swfit
+
+.control
+foreach vg 2 2.5 3 4 5
+  alter Vg $vg
+  dc Vd 0 5.02 0.01
+  let id = -i(Vd)
+  echo "VGS $vg V: drain current at VDS = 0.1, 1 and 5 V, and on-resistance"
+  meas dc i_low find id at=0.1
+  meas dc i_mid find id at=1
+  meas dc i_sat find id at=5
+  print 0.1/i_low
+end
+tran 0.5n 2u uic
+meas tran t_plateau_start when v(d2)=45 fall=1
+meas tran t_plateau_end when v(d2)=5 fall=1
+meas tran t_5v when v(g2)=5 rise=1
+let qg_nc = (t_5v-200.5n)*10m*1e9
+let qgd_nc = (t_plateau_end-t_plateau_start)*10m*1e9
+let q = integ(-i(Vr))
+meas tran qoss_c find q at=1u
+echo "gate charge to 5 V, gate-drain charge (nC), output charge at 50 V (nC). Made-up part, by hand: 6.75, 1.25, 22.2"
+print qg_nc qgd_nc qoss_c*1e9
+.endc
+.end

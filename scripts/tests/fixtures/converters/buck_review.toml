@@ -1,0 +1,25 @@
+# Made-up review case: 24 V to 5 V 2 A, inductor too small for the valley current limit.
+name = "5V buck review"
+topology = "buck"
+vin = [20, 28]
+vout = 5
+iout_max = 2
+fsw = 470e3
+[controller]
+ilim_valley_max = 3.5
+ton_min = 100e-9
+[inductor]
+l = 10e-6
+tol = 0.0
+isat_hot = 2.5
+irms_rated = 3.0
+[[cout]]
+name = "22u 10V X5R 0805"
+n = 2
+c = 22e-6
+v_rated = 10
+retention = 0.35
+[[cin]]
+name = "4u7 50V X7R 0805"
+c = 4.7e-6
+v_rated = 50

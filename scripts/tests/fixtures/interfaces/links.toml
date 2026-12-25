@@ -1,0 +1,40 @@
+# Made-up: a CAN bus with a termination on every node, an RS-485 bus, an SPI cable link, a power contact.
+name = "links fixture"
+
+[[bus]]
+name = "CAN1"
+kind = "can"
+terminations = [120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120]
+stub = 1.0
+stub_max = 0.3
+stub_max_source = "EXAMPLE-PHY standard ed 1, clause 3"
+transceiver_source = "EXAMPLE-CANXCVR datasheet rev A"
+
+[[bus]]
+name = "RS485"
+kind = "rs485"
+terminations = [120, 120]
+unit_loads = 32
+bias_ohm = 560
+v_bias_min = 4.75
+rate = 1e6
+length = 1000
+transceiver_source = "EXAMPLE-485 datasheet rev B"
+
+[[sync_link]]
+name = "SPI board link"
+f_clk = 25e6
+length = 0.3
+vf = 0.7
+t_master_out = 5e-9
+t_slave_out = 15e-9
+t_master_setup = 5e-9
+master_source = "EXAMPLE-MCU datasheet rev A, SPI timing"
+slave_source = "EXAMPLE-SLAVE datasheet rev C, SPI timing"
+
+[[contact]]
+name = "24 V power"
+current = 8
+contacts = 2
+rating_at_temp = 7
+rating_source = "EXAMPLE-CONN derating curve rev D, 85 C, 12 loaded"

@@ -1,0 +1,35 @@
+# design/mcu.toml - processor support circuits, checked by scripts/mcu_check.py.
+# Every number is a placeholder showing the format. Device limits come from the processor's
+# datasheet (revision, table); crystal values from the crystal's datasheet at their maxima.
+
+name = "example processor"
+
+[[crystal]]
+name = "HSE"
+f = 8e6
+c_load = 10e-12                    # CL from the crystal datasheet
+c_stray = 5e-12                    # pins + traces; estimate, then measure the frequency
+esr = 100                          # maximum, not typical
+c0 = 5e-12                         # maximum shunt capacitance
+gm_crit_max = 1e-3                 # from the MCU oscillator table (or gm_osc for a gain margin)
+xtal_source = "PLACEHOLDER: crystal MPN and datasheet revision"
+mcu_source = "PLACEHOLDER: MCU datasheet revision, oscillator table"
+
+[[supervisor]]
+name = "3V3 supervisor"
+rail_nom = 3.3
+rail_tol_pct = 5                   # regulator tolerance + ripple + load-step dip
+v_th_nom = 2.93
+v_th_tol_pct = 2.5
+device_v_min = 2.7                 # VDD min at the clock and flash settings used
+device_source = "PLACEHOLDER: MCU datasheet revision, operating conditions"
+supervisor_source = "PLACEHOLDER: supervisor MPN and datasheet revision"
+
+[[watchdog]]
+name = "watchdog"
+timeout_nom = 0.5
+osc_tol_pct = 40                   # watchdog oscillator accuracy over temperature
+feed_max = 0.1                     # longest gap between feeds, worst path incl. flash writes
+fault_time_max = 1.0               # how long the outputs may stay uncontrolled (from the hazard analysis)
+reset_to_safe = 0.01               # reset to outputs in their safe state
+source = "PLACEHOLDER: MCU datasheet revision, watchdog oscillator"

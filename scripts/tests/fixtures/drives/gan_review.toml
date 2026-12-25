@@ -1,0 +1,24 @@
+# Made-up review: 5 V driver on an e-mode GaN FET through a long gate loop.
+name = "GaN low-side review"
+[device]
+vgs_abs_max = 6
+vgs_abs_min = -4
+vgs_full = 5
+vth_min_hot = 0.8
+qg = 5e-9
+ciss = 600e-12
+cgd = 10e-12
+rg_int = 0.5
+[driver]
+v_drive = [4.75, 5.25]
+r_source = 2.0
+r_sink = 1.0
+prop_mismatch_max = 0
+[gate]
+rg_on = 0
+rg_off = 0
+l_gate = 12e-9
+[switching]
+fsw = 1e6
+dv_dt = 20e9
+t_edge = 5e-9

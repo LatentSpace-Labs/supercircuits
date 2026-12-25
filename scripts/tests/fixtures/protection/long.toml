@@ -1,0 +1,59 @@
+# Made-up: long 100 V surge from 0.5 ohm with a FET clamp, plus a spike on a bidirectional TVS.
+name = "long surge fixture"
+
+[line]
+v_max = 33
+v_reverse = 33
+reverse_no_current = true
+blocker_vds = 300
+blocker_vds_source = "EXAMPLE-Q datasheet rev A"
+
+[[threat]]
+name = "long surge"
+v_oc = 100
+z_source = 0.5
+waveform = "rect"
+duration_s = 0.05
+polarity = "pos"
+level_source = "PLACEHOLDER: standard and clause"
+clamps = ["D2"]
+
+[[threat]]
+name = "spike"
+v_oc = 250
+z_source = 5
+waveform = "10/1000"
+polarity = "both"
+level_source = "EXAMPLE-STD ed 1, clause 2"
+clamps = ["D2"]
+
+[[clamp]]
+ref = "D2"
+unidirectional = false
+position = "before_reverse_block"
+v_rwm = 120
+v_br_min = 133
+v_br_max = 147
+v_c = 193
+i_c = 26
+ipp = { "10/1000" = 26 }
+rating_source = "EXAMPLE-D2 datasheet rev A"
+
+[[linear_clamp]]
+name = "Q2 surge stopper"
+threat = "long surge"
+v_clamp = 40
+i_load = 5
+soa_w = 250
+soa_w_source = "EXAMPLE-Q2 SOA curve, 50 ms, Tc 100 C"
+
+[[esd]]
+name = "USB D+"
+level_kv = 8
+c_line_pf = 1.5
+c_budget_pf = 2
+i_tlp = 16
+v_clamp_tlp = 12
+pin_max_v = 10
+pin_max_v_source = "EXAMPLE-PHY datasheet rev C"
+rating_source = "typical"

@@ -1,0 +1,197 @@
+# design/policy.toml - team rules the skills read instead of hard-coding numbers.
+# Copy to design/policy.toml and edit. Every number here should have a reason in its comment.
+
+[project]
+derating_profile = "industrial"   # commercial | industrial | high_rel (pick per product, record why in design.md)
+ipc_class = 2                     # IPC-6012 / IPC-A-610 class the fab and assembler build to (1, 2 or 3)
+fab = "TBD"                       # fab house; its capability sheet goes in design/fab-capabilities.md
+assembler = "TBD"
+
+# Derating = max fraction of the datasheet rating used at worst-case conditions.
+# high_rel follows NASA Preferred Practice PD-ED-1201 Table 1 (capacitor V 60%, resistor P 60%,
+# semiconductor P 50% / V 75% / Tj 110 C, IC supply V 80% / P 75% / Tj 100 C, relay+connector I 50%).
+# A rating is taken at the temperature corner where it is lowest, not at 25 C: a MOSFET's breakdown voltage falls by about 10 % from
+# 25 C to -55 C, a diode's leakage and a capacitor's life are worst hot. "Rated at 25 C only" is an UNVERIFIED rating.
+# commercial and industrial are common industry starting points, not a standard: tune them with your QA owner.
+[derating.commercial]
+capacitor_ceramic_voltage = 0.8
+capacitor_tantalum_voltage = 0.5   # tantalum (MnO2) is routinely derated about 50% for surge reliability
+capacitor_electrolytic_voltage = 0.8
+capacitor_film_voltage = 0.8
+resistor_power = 0.7
+semiconductor_power = 0.7
+semiconductor_voltage = 0.85
+semiconductor_current = 0.8
+ic_supply_voltage = 0.9
+connector_current = 0.8
+inductor_current = 0.8
+tj_max_c = 125
+
+[derating.industrial]
+capacitor_ceramic_voltage = 0.7
+capacitor_tantalum_voltage = 0.5
+capacitor_electrolytic_voltage = 0.8
+capacitor_film_voltage = 0.7
+resistor_power = 0.6
+semiconductor_power = 0.6
+semiconductor_voltage = 0.8
+semiconductor_current = 0.75
+ic_supply_voltage = 0.85
+connector_current = 0.7
+inductor_current = 0.75
+tj_max_c = 115
+
+[derating.high_rel]
+capacitor_ceramic_voltage = 0.6
+capacitor_tantalum_voltage = 0.5
+capacitor_electrolytic_voltage = 0.6
+capacitor_film_voltage = 0.6
+resistor_power = 0.6
+semiconductor_power = 0.5
+semiconductor_voltage = 0.75
+semiconductor_current = 0.75
+ic_supply_voltage = 0.8
+connector_current = 0.5
+inductor_current = 0.5
+tj_max_c = 110
+
+[supply]
+min_stock_multiple = 10        # stock at each distributor >= this x build quantity
+min_distributors = 2
+build_quantity = 10
+
+[verification]
+model_vs_handcalc_max_gap = 0.2    # relative gap that stops work until explained
+measured_vs_predicted_max_gap = 0.2
+assumed_parasitic_corners = [0.5, 1.0, 2.0]   # multipliers every assumed parasitic is swept over
+
+[converters]
+# Read by scripts/converter_check.py and designing-power-converters.
+isat_margin = 0.2              # normal peak current <= Isat at max temperature / (1 + margin)
+ton_min_margin = 1.25          # computed on-time at Vin max >= this x the controller's maximum t_on(min)
+fc_max_fraction_fsw = 0.2      # crossover at most fsw/5; many teams use fsw/10 for margin against sampling effects
+fc_max_fraction_rhpz = 0.25    # boost and buck-boost: crossover at most 1/4 of the worst-case RHP zero (1/3 to 1/5 is common)
+phase_margin_min_deg = 45      # at every load, line and temperature corner, from simulation or measurement
+gain_margin_min_db = 10
+
+[gate_drive]
+# Read by scripts/gate_drive_check.py and designing-gate-drive-and-pulsed-current.
+vgs_overshoot_max_fraction = 1.0   # peak Vgs (first-order ringing estimate) <= this x abs max; measured peak decides
+miller_max_fraction_vth = 0.5      # induced Vgs on the off switch <= half of Vth(min) at the hottest Tj
+bootstrap_drop_max = 0.5           # V, default allowed bootstrap droop over the longest on-time
+measure_bw_factor = 3.0            # scope, probe and current sensor bandwidth >= 3 x 0.35 / t_rise
+rise_hand_fraction = 0.8           # current rise estimated with an ideal switch: above 80 % of the limit it is UNVERIFIED, not a pass
+
+[hv_emc]
+# Read by scripts/hv_emc_check.py and designing-for-high-voltage-and-emc.
+resistor_voltage = 0.8             # voltage per resistor <= this x its limiting element voltage
+filter_impedance_margin_db = 6     # converter |Zin| over input-filter |Zout| peak (Middlebrook)
+emission_margin_db = 6             # predicted or pre-scan level below the limit
+
+[protection]
+# Read by scripts/protection_check.py and designing-input-protection.
+abs_max_fraction = 0.9            # clamp voltage <= this x the protected part's absolute maximum
+pulse_current_fraction = 0.8      # peak clamp current <= this x rated Ipp at the same waveform
+fuse_pulse_fraction = 0.3         # pulse I2t <= this x melting I2t (check the fuse maker's pulse curve)
+esd_a_per_kv = 2.0                # IEC 61000-4-2 contact current at 30 ns per kV
+
+[analog]
+# Read by scripts/analog_check.py and designing-analog-front-ends.
+budget_fraction = 0.8             # worst-case error sum <= this x the accuracy spec
+sar_cap_ratio = 20                # RC filter C >= this x the ADC sampling capacitor
+tia_cf_margin = 1.5               # TIA feedback C >= this x the 45 deg minimum
+
+[mcu]
+# Read by scripts/mcu_check.py and designing-processor-support-circuits.
+xtal_gain_margin = 5              # oscillator gm / gm_crit when the datasheet gives gm
+watchdog_feed_margin = 1.5        # shortest watchdog timeout >= this x the longest feed interval
+
+[interfaces]
+# Read by scripts/interface_check.py and designing-interfaces-and-connectors.
+rs485_rate_length = 1e8           # bps x m guideline for 24 AWG twisted pair; cable data overrides
+rs485_failsafe_v = 0.2            # idle differential with bias
+rs485_min_load_ohm = 54           # driver is specified into this load
+can_term_ohm = [50, 65]           # CANH-CANL resistance with the bus off
+timing_margin = 0.2               # fraction of the half period left after the round trip
+contact_current = 0.8             # current <= this x contact rating at temperature
+
+[pdn]
+# Read by scripts/pdn_check.py and designing-power-distribution.
+target_fraction = 0.8             # peak |Z| in the band <= this x the target impedance
+points_per_decade = 200
+
+[operation]
+# Read by scripts/operation_check.py and defining-firmware-and-operation.
+reaction_fraction = 0.8           # worst-case time to the safe output <= this x its limit: firmware grows
+bus_load = 0.8                    # bus time used per cycle; the rest is for repeats and the host's own delays
+memory_wear = 0.5                 # writes over the product's life <= this x the rated endurance
+
+[enclosure]
+# Read by scripts/enclosure_check.py and designing-enclosures.
+air_gap = 1.0                     # mm left between board, parts, lid and walls after all tolerances
+web = 3.0                         # mm of wall left between two holes or nuts, and to the inside corner
+bond_above_v = 60                 # V inside a metal box from which box and lid need a bonding joint
+
+[fixture]
+# Read by scripts/fixture_check.py and designing-test-fixtures. Ask the fixture maker or assembler for theirs: these are starting values.
+board_tol = 0.1                   # mm, pads against the board's tooling holes
+plate_tol = 0.05                  # mm, probe holes against the pins in the plate; 0.2 for a printed plate until measured
+wobble = 0.1                      # mm, probe tip against its hole when its maker gives none
+part_gap = 1.0                    # mm from a probe's body to a part on the probed side
+edge = 3.0                        # mm from a probe to the board edge
+probe_current = 0.5               # share of a probe's rated current: worn and dirty tips carry less
+travel_max = 0.9                  # share of the full travel, never exceeded: a probe at its stop is a nail
+clamp_margin = 1.5                # clamp force over the force of all probes
+strain_ue = 500                   # microstrain on the board. House value: IPC/JEDEC-9704A says how to measure strain and gives no limit
+e_board_gpa = 22                  # stiffness of FR-4
+accuracy_ratio = 4                # half the limit band over the measuring error, wiring included
+interlock_v = 60                  # above this the cover has an interlock in hardware
+
+[thermal]
+# Read by scripts/thermal_check.py and designing-heat-paths. The junction limit is tj_max_c of the derating profile.
+hand_margin_k = 15                # closer than this to a limit, a hand calculation is not a pass: simulate or measure
+h_board = 10                      # W/m2K from a board to still air (convection and radiation) if [[board]] gives no h
+heat_missing = 0.05               # the parts' powers add up to the heat balance within this fraction
+
+[layout]
+# Read by scripts/pcb_tool.py and laying-out-boards. The fab's own limits go in design/board.toml [fab].
+track_rise_c = 10                 # copper temperature rise used for track widths (IPC-2221)
+neck_mm = 2.0                     # a wide net may be this long at less than its width, at a pin
+thermal_spokes = 1                # fewest spokes from a zone to a pad; KiCad's own default is 2
+silk_height_mm = 1.0              # text height and line: readable, and printable by most fabs
+silk_line_mm = 0.15
+silk_gap_mm = 0.15                # silkscreen to bare copper
+silk_edge_mm = 0.25               # silkscreen to the board edge
+ref_max_mm = 3.0                  # designator to its part
+label_max_mm = 10.0               # connector pin label to its pin
+label_pins_max = 8                # connectors with more pins need one label, not one per pin
+connectors = ["J", "P", "CN", "TB"]      # designators that need pin labels
+polarised = ["U", "Q", "D", "K", "J", "P", "CN", "LED", "T"]      # designators that need a mark for which way round
+
+[bom]
+ignore_designator_gaps = false   # true for large boards where gaps are normal; changelog still records removals
+
+# Risk tier sets how much process a change gets (see using-supercircuits).
+[tiers.T0]
+name = "question or estimate"
+required = []
+[tiers.T1]
+name = "small change to a proven design"
+required = ["managing-design-changes", "running-design-reviews"]
+[tiers.T2]
+name = "new circuit block or board"
+required = ["brainstorming-hardware", "writing-hardware-plans", "selecting-components", "verifying-by-analysis", "running-design-reviews", "releasing-for-fabrication"]
+[tiers.T3]
+name = "safety-critical, high power/voltage, or > 1 GHz / > 1 Gb/s"
+required = ["brainstorming-hardware", "writing-hardware-plans", "selecting-components", "verifying-by-analysis", "layout-for-performance", "running-design-reviews", "releasing-for-fabrication", "planning-bringup-and-test"]
+independent_review = true
+
+[review.roles]
+# Who signs which review. Names or roles; a person may hold several.
+schematic = ["design EE", "second EE"]
+layout = ["design EE", "PCB designer", "SI/PI or power owner if T3"]
+dfx = ["PCB designer", "CM/fab DFM contact", "test engineer"]
+compliance = ["compliance owner"]
+firmware_pinmap = ["firmware lead"]
+operation = ["firmware lead", "system owner"]
+mechanical = ["mechanical engineer"]

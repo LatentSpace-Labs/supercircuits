@@ -1,0 +1,43 @@
+# Made-up: 24 V input, 600 W-class TVS after a P-FET blocker, 1 kV / 2 ohm line-to-line surge.
+name = "surge fixture"
+
+[line]
+v_max = 30
+v_reverse = 30
+reverse_no_current = true
+blocker_vds = 60
+blocker_vds_source = "EXAMPLE-Q datasheet rev A"
+
+[[threat]]
+name = "surge 1 kV LL"
+v_oc = 1000
+z_source = 2
+waveform = "8/20"
+polarity = "both"
+pulses_per_polarity = 5
+level_source = "EXAMPLE-STD ed 1, clause 1"
+clamps = ["D1"]
+
+[[clamp]]
+ref = "D1"
+unidirectional = true
+position = "after_reverse_block"
+v_rwm = 33
+v_br_min = 36.7
+v_br_max = 40.6
+v_c = 53.3
+i_c = 11.3
+ipp = { "10/1000" = 11.3, "8/20" = 60 }
+protects = ["buck"]
+rating_source = "EXAMPLE-D datasheet rev A"
+
+[[downstream]]
+name = "buck"
+v_abs_max = 60
+v_abs_max_source = "EXAMPLE-U datasheet rev B"
+
+[[fuse]]
+ref = "F1"
+threat = "surge 1 kV LL"
+i2t_melt = 2.0
+i2t_melt_source = "EXAMPLE-F datasheet rev A"

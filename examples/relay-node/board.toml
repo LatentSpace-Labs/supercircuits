@@ -1,0 +1,176 @@
+# Example for scripts/pcb_tool.py: a made-up relay node, inputs in evals/fixtures/relay-node.
+# Relay node rev A - every layout decision. Millimetres from the top left corner. Constraint numbers (LC-n): layout-constraints.md
+[board]
+file = "hw/relay-node.kicad_pcb"
+netlist = "hw/relay-node.net"
+connections = "design/connections.toml"
+title = "Relay node"
+rev = "A"
+date = "2026-12"
+outline = [60, 45]
+layers = 2
+copper_oz = 1
+thickness = 1.6
+holes = [
+  { at = [4, 4],   footprint = "MountingHole:MountingHole_3.2mm_M3", clear = 7 },
+  { at = [56, 4],  footprint = "MountingHole:MountingHole_3.2mm_M3", clear = 7 },
+  { at = [4, 41],  footprint = "MountingHole:MountingHole_3.2mm_M3", clear = 7 },
+  { at = [56, 41], footprint = "MountingHole:MountingHole_3.2mm_M3", clear = 7 },
+]
+[fab]
+source = "design/architecture.md rev A, standard 2-layer service. No fab chosen yet"
+assumed = ["ring", "hole_to_hole", "silk_line", "silk_height", "silk_gap"]
+track = 0.15
+gap = 0.15
+via = 0.6
+drill = 0.3
+ring = 0.13
+edge = 0.3
+hole_to_hole = 0.5
+silk_line = 0.15
+silk_height = 1.0
+silk_gap = 0.15
+[classes.Default]
+track = 0.25
+gap = 0.2
+via = 0.8
+drill = 0.4
+[classes.Contacts]                     # LC-8
+nets = ["COM", "NOPEN", "NCON"]
+track = 1.5
+gap = 0.5
+amps = 1.0
+[classes.Power]                        # LC-9
+nets = ["+12V"]
+track = 0.5
+gap = 0.2
+amps = 0.15
+
+[place]                                # REQ-M2: wire side of both terminal blocks faces out
+J1 = { edge = "left", along = 22, rot = 270 }
+J2 = { edge = "right", along = 22, rot = 90 }
+K1 = { centre = [39, 22], rot = 90 }   # COM pins towards J2, coil pins towards the driver
+
+[[region]]                             # the +3V3 and +12V parts share C1 and C2, so they stay together
+name = "Supply and controller"
+box = [12, 2, 48, 16.5]
+parts = ["U1", "C1", "C2", "U2", "R1", "U3", "R3"]
+gap = 1.2
+[[region]]
+name = "Relay drive"
+box = [16, 17, 32, 30]
+block = "Relay drive"
+gap = 1.2
+
+[[near]]
+part = "C1"
+pin = "U1.3"
+max_mm = 4
+why = "LC-1 regulator input"
+[[near]]
+part = "C2"
+pin = "U1.2"
+max_mm = 4
+why = "LC-2 regulator output"
+[[near]]
+part = "C2"
+pin = "U2.1"
+max_mm = 8
+why = "LC-3 only capacitor on +3V3"
+[[near]]
+part = "C1"
+pin = "U3.8"
+max_mm = 14
+why = "LC-4 only capacitor on +12V"
+[[near]]
+part = "D1"
+pin = "K1.9"
+max_mm = 7
+why = "LC-5 coil turn-off loop"
+[[near]]
+part = "D1"
+pin = "K1.2"
+max_mm = 7
+why = "LC-5 coil turn-off loop"
+[[near]]
+part = "Q1"
+pin = "K1.9"
+max_mm = 9
+why = "LC-5 coil turn-off loop"
+[[near]]
+part = "R3"
+pin = "U3.3"
+max_mm = 5
+why = "LC-6 high-impedance node"
+[[near]]
+part = "R2"
+pin = "Q1.1"
+max_mm = 5
+why = "LC-6 gate"
+[[near]]
+part = "R1"
+pin = "U2.5"
+max_mm = 6
+why = "LC-6 reset"
+[[apart]]
+parts = ["U3", "K1"]
+min_mm = 4
+why = "LC-7 contacts"
+[[apart]]
+parts = ["U3", "J2"]
+min_mm = 4
+why = "LC-7 contacts"
+
+[[route]]                              # contacts: top side, straight to J2, LC-8
+net = "COM"
+path = ["K1.6", "K1.5"]
+[[route]]
+net = "COM"
+path = [[44.15, 22], "J2.2"]
+[[route]]
+net = "NOPEN"
+path = ["K1.10", [33.97, 17.4], [34.97, 16.4], [53.9, 16.4], "J2.3"]
+[[route]]
+net = "NCON"
+path = ["K1.1", [33.97, 26.1], [34.97, 27.1], "J2.1"]
+[[route]]                              # 12 V: J1 first to C1, then U1
+net = "+12V"
+path = ["J1.1", [12.5, 19.5], [18.075, 13.925], "C1.1", [18.075, 10.2], [16.4, 8.525], "U1.3"]
+[[route]]                              # 12 V branch to U3 and R3
+net = "+12V"
+path = [[16, 16], [29.1, 16], [31.025, 14.075], "U3.8"]
+[[route]]
+net = "+12V"
+path = [[31.025, 14.075], [38.7, 14.075], [39.2, 13.575], "R3.1"]
+[[route]]                              # 12 V branch to the coil and D1
+net = "+12V"
+path = [[12.5, 19.5], [16.65, 23.65], "D1.1", [32.55, 22.1], [35.2, 22.1], [36.5, 23.4], "K1.2"]
+[[route]]                              # coil turn-off loop, LC-5
+net = "COIL_N"
+path = ["Q1.3", "D1.2", [31.85, 21.2], [34.75, 21.2], "K1.9"]
+width = 0.3
+[[route]]                              # both output pins of U1
+net = "+3V3"
+path = ["U1.2", [22.4, 6.225]]
+width = 0.5
+
+[[zone]]                               # LC-10: heat sink of U1, and the 3.3 V supply to C2 and U2
+net = "+3V3"
+layers = ["F.Cu"]
+points = [[17.7, 0.8], [33, 0.8], [33, 5.3], [26, 5.3], [26, 10.75], [19.8, 10.75], [19.8, 9.2], [17.7, 9.2]]
+solid = true
+priority = 1
+[[zone]]                               # LC-11
+net = "GND"
+layers = ["F.Cu", "B.Cu"]
+stitch = 8
+
+[labels]                               # REQ-S1
+J1 = { 1 = "+12V", 2 = "GND" }
+J2 = { 1 = "NC", 2 = "COM", 3 = "NO" }
+[silk]
+legend = ["RELAY NODE", "REV A  2026-12", "S/N ________"]
+text = [
+  { text = "12V DC 150mA", at = [7.5, 29.6] },
+  { text = "24V DC 1A MAX", at = [52.3, 32] },
+]

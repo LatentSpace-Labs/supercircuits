@@ -1,0 +1,68 @@
+# design/converters/<rail>.toml - one file per converter, checked by scripts/converter_check.py.
+# Every number needs a source: put it in design/ledger.toml and copy it here, or note the
+# datasheet revision and page beside it. SI units throughout (V, A, Hz, H, F, ohm, s, C/W).
+# Leave a value out rather than guess it: the checker marks that row UNVERIFIED.
+
+name = "3V3 main"
+topology = "buck"            # buck | boost; flyback has its own template, converter-flyback.toml
+vin = [10.8, 13.2]           # min, max including tolerance (transients are handled in protection)
+vout = 3.3
+iout_max = 3.0               # continuous
+# iout_pulse = 4.0           # pulse current, if the load has one (spec ID)
+fsw = [450e3, 550e3]         # min, max from the datasheet tolerance (a single number is allowed)
+efficiency = 0.9             # estimate; replace with the value from [losses] once filled in
+
+[spec]                       # limits from design/design.md
+ripple_pp = 0.033            # V peak-to-peak
+load_step = 1.5              # A
+load_step_dv = 0.15           # V allowed deviation
+
+[controller]                 # datasheet maximums, not typicals
+ton_min = 100e-9             # max of the minimum on-time
+ilim_peak_max = 5.8          # or ilim_valley_max for valley current-mode parts
+# cout_min = 15e-6           # internally compensated parts: allowed effective Cout (either bound alone is fine)
+# cout_max = 100e-6
+
+[inductor]
+l = 4.7e-6
+tol = 0.2
+isat_hot = 6.5               # Isat at the hottest inductor temperature, from the vendor curve
+irms_rated = 6.0             # heating current rating
+# isat = 7.0                 # a 25 C Isat alone leaves the Isat rows UNVERIFIED
+
+[input]
+hot_plug_checked = "47 uF electrolytic at the jack damps the cable LC; TVS clamps below Vin abs max"
+
+[[cout]]
+name = "22u 10V X7R 1206"
+n = 3
+c = 22e-6
+v_rated = 10
+retention = 0.6              # effective / nominal at Vout from the vendor DC-bias curve (part number, curve source)
+esr = 0.003
+
+[[cin]]
+name = "10u 50V X7R 1206"
+n = 2
+c = 10e-6
+v_rated = 50
+retention = 0.45             # at Vin max
+irms_rated = 3.0
+
+[loop]
+fc = 50e3                    # planned crossover
+# phase_margin_deg = 58      # worst corner, from a vendor model, a simulation or a Bode measurement
+# gain_margin_db = 12
+# margin_source = "simulation: analysis/reports/3v3-loop.md"
+
+[losses]                     # hot values from the datasheet
+rds_ctrl_hot = 0.076         # control switch (high side in a buck, low side in a boost)
+rds_sync_hot = 0.032
+t_rise_fall = 10e-9
+qg = 0                       # 0 for integrated switches (gate loss is in Iq)
+v_drive = 5
+t_dead = 20e-9
+iq = 0.002
+dcr_hot = 0.02
+theta_ja = 40                # for this board's copper, not the JEDEC number
+ambient_max = 70

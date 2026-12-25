@@ -1,0 +1,104 @@
+# design/enclosure.toml - the board in its box, checked and drawn by scripts/enclosure_check.py.
+# Every value is a placeholder showing the format. Millimetres, seen from the lid with the lid off:
+# x right, y down from the inside top left corner; z up from the inside of the floor.
+# Places on the board count from the board's top left corner, as in design/board.toml.
+
+name = "example controller box"
+open = ["who confirms the cleaning agent against the gasket material?"]      # questions nobody has answered
+
+[required]
+ip = "IP65"                        # from the requirement; leave out only if no rating is needed
+
+[box]
+part = "maker and part number"
+inside = [150, 100, 60]            # smallest inside size, between ribs and draft
+wall = 2.5
+material = "aluminium"             # a plastic box needs no bonding, and carries no heat away
+finish = "powder coat"             # the thermal worksheet needs it too
+ip = "IP66"                        # as bought, with its own gasket
+max_volts = 230                    # highest voltage inside
+bond_box = "M4 stud beside the inlet, bare metal, star washer"
+bond_lid = "PLACEHOLDER: strap from the stud to a stud on the lid"
+source = "PLACEHOLDER: maker's drawing and revision"
+
+[tolerance]
+box = 0.5
+board = 0.3
+hole = 0.2
+
+[board]
+at = [15, 10]                      # its top left corner in the box
+size = [120, 80]
+thickness = 1.6
+standoff = 8                       # floor to the underside of the board
+leads = 2.5                        # solder and leads under the board
+holes = [[5, 5], [115, 5], [5, 75], [115, 75]]
+source = "PLACEHOLDER: design/board.toml revision"
+# file = "design/board.toml"       # compares outline and holes once the layout table exists
+
+[[part]]                           # the tallest ones, everything at an edge, everything that meets a hole
+ref = "C1"
+at = [60, 40]                      # centre on the board
+size = [16, 16]
+height = 30
+height_tol = 1
+source = "PLACEHOLDER: datasheet drawing"
+[[part]]
+ref = "J1"
+at = [6, 20]
+size = [12, 24]
+height = 19
+source = "PLACEHOLDER: datasheet drawing"
+[[part]]
+ref = "LED1"
+at = [100, 60]
+size = [5, 5]
+height = 9
+# touches = "top"                  # a part screwed to a wall: it may reach that wall, and its screw needs an [[opening]]
+through = true                     # reaches into its hole, so no gap to the lid is asked for
+source = "PLACEHOLDER: datasheet drawing, with spacer"
+
+[[post]]
+name = "lid screw post"
+at = [4, 4]
+size = [8, 8]
+
+[[live]]                           # each voltage to the nearest metal: floor, walls, lid, screw heads, standoffs
+name = "mains solder joints"
+volts = 230
+to = "floor"
+distance = 5.5                     # drawn distance; tolerances are taken off
+need = 4                           # clearance or creepage, whichever is larger here; leave out until it is known
+insulation = "basic, box is earthed"
+need_source = "PLACEHOLDER: design/hv-emc.toml row, standard, edition, table"
+source = "standoff 8 less leads 2.5"
+
+[[cable]]
+ref = "J1"
+to = "left"
+room = 10                          # wire entry, bend radius and gland nut
+source = "PLACEHOLDER: cable and gland data"
+
+[[opening]]
+name = "mains gland"
+kind = "gland"
+face = "left"                      # lid | back | left | right | top | bottom
+at = [30, 40]                      # box axes of that face: lid, back (x, y); left, right (y, z); top, bottom (x, z)
+d = 20.3
+nut_d = 27                         # nut or flange
+depth = 9                          # reaches this far into the box
+mates = "J1"
+ip = "IP66/IP68"                   # 7 and 8 are immersion only: jets need 5 or 6 as well
+cable_d = 9
+clamps = [6, 12]
+source = "PLACEHOLDER: gland datasheet"
+note = "M20 clearance"
+[[opening]]
+name = "LED1 light"
+face = "lid"
+over = "LED1"                      # place taken from the part, so it follows the board
+d = 7
+part_d = 5
+depth = 0
+ip = "IP66/IP67"
+source = "PLACEHOLDER: light pipe datasheet"

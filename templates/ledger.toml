@@ -1,0 +1,26 @@
+# design/ledger.toml - single source of truth for every shared number. SI units.
+# Check: python3 <plugin>/scripts/ledger_check.py --bom <bom.csv> --ledger design/ledger.toml --policy design/policy.toml
+# Models read it with scripts/pcb_ledger.py: P = load('design/ledger.toml'); P['R_shunt']
+
+[params.R_shunt]
+value = 0.05
+source = "calc: analysis/reports/T7.md"   # or "datasheet: <part> rev <x> p.<n>", "measurement: <test id>", "extracted: <tool, file>", "assumption"
+tolerance = 0.01                           # relative tolerance the checker allows
+used_in = [{ file = "analysis/model.py", pattern = 'Rsh\s*=\s*([0-9.eE+\-*/ ]+)' }]   # only for files that cannot import the ledger
+
+[params.L_loop]
+value = 2e-9
+source = "assumption"
+retire_by = "layout: extracted power-loop inductance"
+
+[networks.shunt]
+refs = "R9-R12"
+topology = "parallel"      # or "series"
+param = "R_shunt"
+
+[stress.Q1_vds]
+ref = "Q1"
+kind = "semiconductor_voltage"   # any key of the policy's derating table, or "tj" (applied in C)
+applied = 33.0                   # worst case, from an analysis report
+rated = 60.0                     # datasheet absolute maximum
+source = "analysis: analysis/reports/T9.md"

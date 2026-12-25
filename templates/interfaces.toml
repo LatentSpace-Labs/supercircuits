@@ -1,0 +1,33 @@
+# design/interfaces.toml - external buses, board-to-board links and connector contacts,
+# checked by scripts/interface_check.py. Every number is a placeholder showing the format.
+
+name = "example interfaces"
+
+[[bus]]
+name = "RS-485"
+kind = "rs485"                     # rs485 or can
+terminations = [120, 120]          # every termination on the bus, ours and others'
+unit_loads = 8                     # total unit loads of all receivers on the bus
+bias_ohm = 560                     # fail-safe bias, if this node biases the bus
+v_bias_min = 4.75                  # bias supply at its minimum
+rate = 115200
+length = 500
+transceiver_source = "PLACEHOLDER: transceiver MPN and datasheet revision"
+
+[[sync_link]]
+name = "board-to-board SPI"
+f_clk = 10e6
+length = 0.3                       # cable plus traces, m
+vf = 0.66                          # velocity factor of the cable
+t_master_out = 5e-9                # master clock out delay, max
+t_slave_out = 10e-9                # slave clock-to-data valid, max
+t_master_setup = 5e-9              # master input setup, max
+master_source = "PLACEHOLDER: master datasheet revision, SPI timing table"
+slave_source = "PLACEHOLDER: slave datasheet revision, SPI timing table"
+
+[[contact]]
+name = "power in"
+current = 3
+contacts = 1
+rating_at_temp = 5                 # from the maker's derating curve at ambient and loaded pin count
+rating_source = "PLACEHOLDER: connector MPN, derating curve, revision"

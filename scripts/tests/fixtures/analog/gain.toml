@@ -1,0 +1,29 @@
+# Made-up: gain-of-11 channel, 1 % 100 ppm resistors, 25 C calibration, -20 to 70 C.
+name = "gain fixture"
+
+[[budget]]
+name = "channel gain"
+spec = 0.25
+unit = "% reading"
+spec_source = "EXAMPLE spec REQ-1"
+
+[[budget.term]]
+name = "resistor tolerance"
+value = 1.8
+kind = "static"
+calibrated = true
+residual = 0.02
+source = "EXAMPLE-R datasheet rev A"
+
+[[budget.term]]
+name = "resistor ratio drift"
+value = 0.818
+kind = "drift"
+calibrated = true
+source = "EXAMPLE-R datasheet rev A"
+
+[[budget.term]]
+name = "ADC gain drift"
+value = 0.05
+kind = "drift"
+source = "EXAMPLE-ADC datasheet rev A"

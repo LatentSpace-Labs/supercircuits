@@ -1,0 +1,5 @@
+Circuit: buck.asc
+.tran 0 3m 2m startup
+vout_avg: AVG(v(out))=5.0012 FROM 0.002 TO 0.003
+vout_pp: PP(v(out))=0.0118 FROM 0.002 TO 0.003
+Total elapsed time: 4.21 seconds.

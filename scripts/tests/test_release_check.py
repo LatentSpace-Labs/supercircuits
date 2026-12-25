@@ -1,0 +1,195 @@
+"""Run: python3 -m unittest discover -s scripts/tests   (from the plugin root)
+Builds a small made-up project in a temp folder, complete enough to pass every gate line,
+then breaks one line at a time."""
+import io, json, shutil, subprocess, sys, tempfile, unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE.parent))
+import release_check as rc  # noqa: E402
+
+ROOT = HERE.parent.parent
+FX = ROOT / 'evals' / 'fixtures' / 'plan-fan'
+
+PLAN = ('### T1 - Size it\nSpec: R1\nInputs: x\nOutput: y\nVerification: margin >= 20 %\nBlocks: T2\n\n'
+        '### T2 - Release gate\nSpec: all\nInputs: all\nOutput: release\nVerification: all gate lines evidenced\nBlocks: none\n')
+REVIEW = ('# Schematic review\n\n## Findings\n| ID | Severity | Ref / net | Evidence | Proposed fix | Owner | Status |\n'
+          '|---|---|---|---|---|---|---|\n| F1 | Major | R5 | 0.3 W in 0402 | 0603 | Jo | closed |\n\n'
+          '## Sign-off\n| Role | Name | Date | Decision |\n|---|---|---|---|\n| Lead | Jo | 2026-12-20 | approved |\n')
+
+
+class ReleaseCheckTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        r = self.root = Path(self.tmp.name)
+        (r / 'design' / 'reviews').mkdir(parents=True)
+        (r / 'test').mkdir()
+        (r / 'fab').mkdir()
+        (r / 'bom.csv').write_text('Reference,Quantity,Manufacturer,Manufacturer Part Number,Description\n'
+                                   'Q1,1,Example Semi,EXQ6015-T,N-MOSFET 60 V 15 mOhm\n')
+        (r / 'design' / 'ledger.toml').write_text('[params.x]\nvalue = 1.0\nsource = "datasheet: EXQ6015 rev B p.1"\n')
+        shutil.copy(ROOT / 'templates' / 'policy.toml', r / 'design' / 'policy.toml')
+        (r / 'design' / 'plan.md').write_text(PLAN)
+        (r / 'design' / 'progress.md').write_text('# Progress\n\n## T1 - done - 2026-12-20\nEvidence: margin 31 %\n')
+        (r / 'design' / 'reviews' / 'R1-schematic.md').write_text(REVIEW)
+        (r / 'design' / 'CHANGELOG.md').write_text('# Changelog\n\n## Board rev B - 2026-12-20 (released)\n')
+        (r / 'design' / 'parts.md').write_text('| Ref | MPN | Datasheet | Lifecycle |\n|---|---|---|---|\n'
+                                               '| Q1 | EXQ6015-T | rev B | Active, 2026-12-20 |\n')
+        (r / 'test' / 'test-plan.md').write_text('# Test plan\n')
+        for n in ('board.gtl', 'board.drl', 'bom-revB.csv', 'board-pos.csv'):
+            (r / 'fab' / n).write_text(n)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_gate(self, *extra):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = rc.main(['--root', str(self.root), '--rev', 'B', '--package', 'fab', '--json', *extra])
+        out = json.loads(buf.getvalue())
+        return code, {r['row']: r for r in out['rows']}, out['counts']
+
+    def git_commit(self):
+        g = ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com']
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        subprocess.run(['git', 'add', '.'], cwd=self.root, check=True)
+        subprocess.run(g + ['commit', '-qm', 'rev B'], cwd=self.root, check=True)
+        subprocess.run(['git', 'tag', 'revB'], cwd=self.root, check=True)
+
+    def test_a_design_that_nobody_approved_is_not_released(self):
+        self.assertNotIn('Approval', self.run_gate()[1])
+        for line, want in (('Status: approved by Jo on 2026-12-20', 'PASS'), ('**Status:** approved by Jo on 2026-12-20', 'PASS'),
+                           ('Status: draft, revision A, not yet approved', 'FAIL'), ('Status: draft, not yet approved; approach B picked by the agent on 2026-12-20', 'FAIL'),
+                           ('Status: draft, revision A, not yet approved | approved by <name> on <date>', 'FAIL'), ('No line', 'FAIL')):
+            (self.root / 'design' / 'design.md').write_text(f'# Board\n\n{line}\n')
+            self.assertEqual(self.run_gate()[1]['Approval']['status'], want, line)
+
+    def test_checks_only_runs_just_the_calculations(self):
+        def run():
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                return rc.main(['--root', str(self.root), '--checks-only']), buf.getvalue()
+        code, out = run()
+        self.assertEqual(code, 0, out)
+        self.assertIn('checks: 0 failing', out)
+        self.assertNotIn('Package', out)
+        (self.root / 'bom.csv').unlink()
+        (self.root / 'design' / 'ledger.toml').unlink()
+        code, out = run()
+        self.assertEqual(code, 0)
+        self.assertIn('no ledger or worksheets yet', out)
+
+    def test_complete_project_without_worksheets_needs_only_named_exceptions(self):
+        self.git_commit()
+        code, rows, c = self.run_gate()
+        self.assertEqual(rows['Revision']['value'], 'revB')
+        for k in ('Revision', 'Ledger', 'Plan', 'Review design/reviews/R1-schematic.md', 'Changes', 'Parts', 'Package', 'Test'):
+            self.assertEqual(rows[k]['status'], 'PASS', (k, rows[k]))
+        self.assertEqual(rows['Worksheets']['status'], 'UNVERIFIED')   # none found: a person confirms none apply
+        self.assertEqual((code, c['FAIL']), (3, 0))
+
+    def test_git_no_tag_is_unverified_and_dirty_tree_fails(self):
+        self.git_commit()
+        subprocess.run(['git', 'tag', '-d', 'revB'], cwd=self.root, check=True, capture_output=True)
+        self.assertEqual(self.run_gate()[1]['Revision']['status'], 'UNVERIFIED')
+        shutil.rmtree(self.root / '.git')
+        self.git_commit()
+        (self.root / 'bom.csv').write_text((self.root / 'bom.csv').read_text() + 'R1,1,X,Y,res\n')
+        code, rows, _ = self.run_gate()
+        self.assertEqual((code, rows['Revision']['status']), (1, 'FAIL'))
+
+    def test_without_git_the_saved_revision_counts(self):
+        def revision():
+            return self.run_gate()[1]['Revision']
+
+        def save(*args):
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(rc.rev_tool.main(['save', *args, '--root', str(self.root)]), 0)
+        self.assertEqual(revision()['status'], 'UNVERIFIED')
+        save('A')
+        save('T1', '--step')
+        self.assertEqual(revision()['status'], 'UNVERIFIED')      # B is what is being released
+        save('B')
+        self.assertEqual((revision()['status'], revision()['value']), ('PASS', 'B'))
+        (self.root / 'fab' / 'board.gbl').write_text('exported afterwards')
+        (self.root / 'design' / 'release-B.md').write_text('# Release note')
+        self.assertEqual(revision()['status'], 'PASS')
+        (self.root / 'bom.csv').write_text((self.root / 'bom.csv').read_text() + 'R1,1,X,Y,res\n')
+        self.assertEqual(revision()['status'], 'FAIL')
+        self.assertIn('bom.csv', revision()['note'])
+
+    def test_ledger_errors_fail(self):
+        for f in ('bom.csv', 'model.py'):
+            shutil.copy(ROOT / 'examples' / 'fan-controller' / f, self.root / f)
+        shutil.copy(ROOT / 'examples' / 'fan-controller' / 'ledger.toml', self.root / 'design' / 'ledger.toml')
+        code, rows, _ = self.run_gate()
+        self.assertEqual(rows['Ledger']['status'], 'FAIL')
+        self.assertIn('2 errors', rows['Ledger']['value'])
+
+    def test_worksheet_rerun_uses_its_checker(self):
+        (self.root / 'design' / 'pdn').mkdir()
+        shutil.copy(ROOT / 'templates' / 'pdn.toml', self.root / 'design' / 'pdn' / 'core.toml')
+        _, rows, _ = self.run_gate()
+        r = rows['Worksheet design/pdn/core.toml']
+        self.assertEqual(r['status'], 'UNVERIFIED')          # the template gives 0 FAIL, 1 UNVERIFIED
+        self.assertIn('0 FAIL, 1 UNVERIFIED', r['value'])
+
+    def test_unfinished_task_and_open_ruling_fail_plan(self):
+        (self.root / 'design' / 'progress.md').write_text('# Progress\n')
+        self.assertEqual(self.run_gate()[1]['Plan']['status'], 'FAIL')
+        (self.root / 'design' / 'progress.md').write_text(
+            '# Progress\n\n## T1 - ruled - 2026-12-20\nBy: Jo\nDecision: accept\nOpen: re-run after CR-2\n')
+        r = self.run_gate()[1]['Plan']
+        self.assertEqual(r['status'], 'FAIL')
+        self.assertIn('re-run after CR-2', r['note'])
+
+    def test_a_stopped_release_task_is_not_a_done_plan(self):
+        prog = self.root / 'design' / 'progress.md'
+        prog.write_text(prog.read_text() + '\n## T2 - stopped - 2026-12-20\nKind: input\nReason: schematic fault\n')
+        r = self.run_gate()[1]['Plan']
+        self.assertEqual(r['status'], 'FAIL')
+        self.assertIn('T2', r['note'])
+
+    def test_agent_decisions_need_a_named_review(self):
+        self.assertNotIn('Decisions', self.run_gate()[1])
+        p = self.root / 'design' / 'progress.md'
+        p.write_text(p.read_text() + '\n## D1 - decided - 2026-12-20 (T1)\nDecision: Q1 = EXQ6015\nWhy: cooler\nIf wrong: swap\n')
+        r = self.run_gate()[1]['Decisions']
+        self.assertEqual(r['status'], 'UNVERIFIED')
+        self.assertIn('Q1 = EXQ6015', r['note'])
+        p.write_text(p.read_text() + '\n## D1 - accepted - 2026-12-21\nBy: Jo\n')
+        _, rows, _ = self.run_gate()
+        self.assertEqual((rows['Decisions']['status'], rows['Plan']['status']), ('PASS', 'PASS'))
+
+    def test_open_major_finding_fails_and_unsigned_review_unverified(self):
+        p = self.root / 'design' / 'reviews' / 'R1-schematic.md'
+        p.write_text(REVIEW.replace('| closed |', '| open |'))
+        self.assertEqual(self.run_gate()[1]['Review design/reviews/R1-schematic.md']['status'], 'FAIL')
+        p.write_text(REVIEW.split('## Sign-off')[0])
+        self.assertEqual(self.run_gate()[1]['Review design/reviews/R1-schematic.md']['status'], 'UNVERIFIED')
+
+    def test_changelog_needs_this_revision(self):
+        self.assertEqual(self.run_gate('--rev', 'C')[1]['Changes']['status'], 'FAIL')
+
+    def test_flagged_part_and_incomplete_package(self):
+        (self.root / 'design' / 'parts.md').write_text('| Q2 | EXQ3001-T | rev A | NRND |\n')
+        (self.root / 'fab' / 'board-pos.csv').unlink()
+        _, rows, _ = self.run_gate()
+        self.assertEqual(rows['Parts']['status'], 'UNVERIFIED')
+        self.assertEqual(rows['Package']['status'], 'FAIL')
+        self.assertIn('missing: placement', rows['Package']['note'])
+
+    def test_missing_items_are_never_pass(self):
+        empty = tempfile.TemporaryDirectory()
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = rc.main(['--root', empty.name, '--json'])
+        out = json.loads(buf.getvalue())
+        empty.cleanup()
+        self.assertEqual(out['counts']['PASS'], 0)
+        self.assertEqual(code, 3)
+
+
+if __name__ == '__main__':
+    unittest.main()

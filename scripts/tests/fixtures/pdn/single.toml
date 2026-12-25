@@ -1,0 +1,19 @@
+# Made-up: 1.0 V rail, 3 A step, 3 %, one 10 uF group.
+name = "single cap fixture"
+
+[rail]
+voltage = 1.0
+ripple_fraction = 0.03
+i_step = 3
+f_min = 1e6
+f_max = 1e7
+source = "EXAMPLE-FPGA datasheet rev A"
+f_max_source = "EXAMPLE-FPGA PDN guide rev B"
+
+[[cap]]
+name = "10u"
+count = 1
+c_eff = 10e-6
+esr = 0.005
+esl = 1e-9
+source = "EXAMPLE-C DC-bias curve at 1.0 V, rev A"

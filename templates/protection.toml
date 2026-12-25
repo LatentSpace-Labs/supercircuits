@@ -1,0 +1,48 @@
+# design/protection.toml - input and port protection, checked by scripts/protection_check.py.
+# Threat levels come from YOUR governing standard (edition, clause); ratings from the part's
+# datasheet (MPN, revision); absolute maxima from the protected part's datasheet. Every number
+# below is a placeholder showing the format, not a value from any standard or part.
+
+name = "example input"
+
+[line]
+v_max = 32                         # highest continuous input incl. tolerance and regulation
+v_reverse = 32                     # reverse connection the board must survive
+reverse_no_current = true          # true if the standard forbids reverse current (fuse must not open)
+# v_held = 32                      # left on the capacitors behind the blocker in a negative pulse; default v_max
+blocker_vds = 150                  # reverse blocker (FET or diode) rating
+blocker_vds_source = "PLACEHOLDER: MPN and datasheet revision"
+
+[[threat]]                         # one per test pulse and coupling path
+name = "surge line-line"
+v_oc = 500                         # open-circuit voltage of the generator
+z_source = 2                       # generator + coupling impedance, ohm
+waveform = "8/20"                  # current shape: 8/20, 10/1000, or rect (then duration_s)
+polarity = "both"
+pulses_per_polarity = 5
+level_source = "PLACEHOLDER: standard, edition, clause, level"
+clamps = ["D1"]
+
+[[clamp]]
+ref = "D1"
+unidirectional = false             # bidirectional ahead of the blocker survives reverse connection
+position = "before_reverse_block"  # or after_reverse_block
+v_rwm = 33                         # standoff
+v_br_min = 36.7
+v_br_max = 40.6
+v_c = 53.3                         # clamp voltage at i_c (datasheet point)
+i_c = 93.8
+ipp = { "8/20" = 500 }             # rated peak pulse current per waveform, from the datasheet curve
+protects = ["converter input"]
+rating_source = "PLACEHOLDER: MPN and datasheet revision"
+
+[[downstream]]
+name = "converter input"
+v_abs_max = 100
+v_abs_max_source = "PLACEHOLDER: MPN and datasheet revision"
+
+[[fuse]]
+ref = "F1"
+threat = "surge line-line"
+i2t_melt = 100
+i2t_melt_source = "PLACEHOLDER: MPN and datasheet revision"

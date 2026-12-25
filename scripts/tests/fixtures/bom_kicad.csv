@@ -1,0 +1,8 @@
+"Reference","Value","Footprint","Qty","DNP","MPN","Description"
+"R1,R2,R3,R4","10k","R_0603","4","","RC0603FR-0710KL","resistor"
+"R5 R6","4k7","R_0603","2","","RC0603FR-074K7L","resistor"
+"R8","0R1","R_1206","1","","WSL1206R1000FEA","shunt"
+"C1-C3","100nF","C_0402","3","","GRM155R71C104KA88D","cap"
+"C4","2u2","C_0805","1","DNP","","cap optional footprint"
+"Q1","BSC100N10","TDSON-8","1","","BSC100N10NSFGATMA1","MOSFET"
+"U1","LDO","SOT-23-5","2","","TPS7A2033PDBVR","LDO 3.3 V, obsolete"

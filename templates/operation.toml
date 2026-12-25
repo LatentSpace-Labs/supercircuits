@@ -1,0 +1,182 @@
+# design/operation.toml - what the board does, checked by scripts/operation_check.py.
+# A made-up pump controller shows the format; every value is a placeholder. Delete what the board does not have.
+# Add open = "question", built = "what is built until then", who = "name" to any entry nobody has decided: it stays
+# UNVERIFIED until answered. Questions that belong to no entry go into [[question]] at the end.
+
+name = "example pump controller"
+
+# --- behaviour -------------------------------------------------------------------------------------------
+[[output]]
+name = "PUMP_ON"
+hazard = true                      # wrong at the wrong moment, it hurts someone or destroys something
+safe = "off"                       # a state is safe only when it says exactly this; put a pulse into the action of an [[on]]
+at_reset = "off"                   # with the processor in reset, unprogrammed or unpowered: from the schematic
+source = "PLACEHOLDER: schematic revision, pull-down on this pin"
+[[output]]
+name = "LED"
+safe = "off"
+at_reset = "off"
+source = "PLACEHOLDER: schematic revision"
+
+[[state]]
+name = "Stopped"
+initial = true                     # where power-up and every reset end
+outputs = { PUMP_ON = "off", LED = "off" }
+shows = "light off"
+[[state]]
+name = "Running"
+outputs = { PUMP_ON = "on", LED = "on" }
+shows = "light on"
+[[state]]
+name = "Fault"
+kind = "fault"
+outputs = { PUMP_ON = "off", LED = "blinks 2 Hz" }
+shows = "light blinks"
+
+# The upper event wins when two come together: hardware protections first, then faults, stop, start.
+# Does the board have a protection that acts without firmware? Then its trip is an event here.
+[[event]]
+name = "start"
+by = "person"                      # person | host | board (nobody asked for it)
+when = "button pressed for 50 ms"
+[[event]]
+name = "stop"
+by = "person"
+stop = true                        # the way to end the hazard: must work in every state where it is on
+when = "button pressed for 50 ms while running"
+[[event]]
+name = "dry"
+when = "flow sensor low for 5 readings, 100 ms apart"
+
+[[on]]
+state = "Stopped"                  # one state, a list, or "*" for all that no other entry names
+event = "start"
+to = "Running"
+[[on]]
+state = "Running"
+event = "stop"
+to = "Stopped"
+[[on]]
+state = "Running"
+event = "dry"
+to = "Fault"
+action = "count the event for the maintenance log"
+# guard = "for the third time"     # a condition; then one more entry for the same state and event says guard = "otherwise"
+[[on]]
+state = "Fault"
+event = "stop"
+to = "Stopped"
+why = "clearing a fault and starting again are two separate actions"
+[[ignore]]
+state = "Fault"
+event = "start"
+why = "the fault has to be cleared first"
+[[ignore]]
+state = "Stopped"
+event = ["stop", "dry"]
+why = "the pump is already off"
+[[ignore]]
+state = "Running"
+event = "start"
+why = "already running"
+[[ignore]]
+state = "Fault"
+event = "dry"
+why = "already in fault"
+
+# Time from the cause to the safe output. Every delay in the chain, at its longest.
+[[reaction]]
+name = "dry pump -> PUMP_ON off"
+limit_ms = 1000
+limit_source = "PLACEHOLDER: requirement ID"
+terms = [
+  { what = "sensor", ms = 50, source = "PLACEHOLDER: datasheet" },
+  { what = "5 equal readings", period_ms = 100, readings = 5, source = "PLACEHOLDER: this file, event dry" },
+  { what = "relay opens", ms = 10, source = "PLACEHOLDER: datasheet" },
+]
+
+[[constant]]                       # numbers the firmware needs that nobody can set: control rule, sampling, watchdog feed
+name = "control loop period"
+value = 10
+unit = "ms"
+why = "short beside the reaction limit"
+source = "PLACEHOLDER: who agreed, date"
+
+# --- settings --------------------------------------------------------------------------------------------
+[[setting]]
+name = "Speed"
+unit = "rpm"
+min = 500
+max = 3000
+default = 1500
+safety = true                      # needs a hard limit
+hard_max = 3200                    # what the hardware or a requirement allows, at its worst tolerance
+hard_source = "PLACEHOLDER: requirement ID, or the trip level at its lowest"
+band = 0                           # how far the real value swings around the setting; counted against hard_max
+required_max = 3000                # what the requirement wants to be able to set
+stored = true
+write_every_s = 3600               # worst case, for example a host that writes the same value again and again
+when_wrong = "refused, old value kept; a bad stored value becomes the start value"
+
+[storage]
+records_per_page = 255
+pages = 2
+erase_cycles = 10000
+life_years = 10
+power_loss = "two copies with a check code and a counter; the newest good one counts"
+source = "PLACEHOLDER: processor datasheet revision, flash endurance at the highest temperature"
+
+# --- link to a host --------------------------------------------------------------------------------------
+[bus]
+protocol = "Modbus RTU"
+baud = 9600
+bits_per_char = 11                 # start + 8 + parity or second stop + stop
+nodes = 4
+cycle_ms = 1000                    # how fresh the host needs the values
+answer_ms = 10                     # longest time until this board starts to answer
+host_gap_ms = 5                    # the host's own pause between exchanges
+source = "PLACEHOLDER: who confirmed the host's timing"
+[[poll]]
+name = "read status"
+kind = "read"                      # read | write_one | write_many, or tx_bytes and rx_bytes for another protocol
+first = 0
+count = 2
+[[poll]]
+name = "write speed"
+kind = "write_one"
+first = 2
+count = 1
+every_ms = 10000
+
+[host_loss]
+after_ms = 5000
+action = "keeps running at the last speed; status bit set"
+
+[[register]]
+address = 0
+name = "State"
+access = "r"
+states = true                      # its values must be exactly the states above
+enum = { Stopped = 0, Running = 1, Fault = 2 }
+[[register]]
+address = 1
+name = "Actual speed"
+access = "r"
+type = "u16"
+scale = 1
+unit = "rpm"
+min = 0
+max = 4000
+[[register]]
+address = 2
+name = "Speed"
+access = "rw"
+type = "u16"
+scale = 1
+setting = "Speed"                  # range and unit come from the setting
+
+[[question]]
+about = "restart"
+question = "should the pump go on by itself after a power cut?"
+built = "no, it stays Stopped"
+who = "PLACEHOLDER: name"

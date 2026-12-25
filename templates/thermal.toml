@@ -1,0 +1,87 @@
+# design/thermal.toml - heat from every part to the outside, checked by scripts/thermal_check.py.
+# Every value is a placeholder showing the format. Watts, kelvin per watt, degrees Celsius, millimetres.
+
+name = "example controller"
+
+[ambient]
+max_c = 45                         # air around the box, at its worst place and season
+altitude_m = 0                     # thinner air cools less
+source = "PLACEHOLDER: requirement ID"
+
+[box]                              # leave out for a board in open air; or use [plate] max_c, source
+outside = [150, 100, 60]           # width, height, depth as mounted
+wall = 2.5
+material = "aluminium"             # aluminium | steel | stainless | plastic
+finish = "powder coat"
+finish_source = "PLACEHOLDER: who ordered it so"      # the finish decides more than any other line here
+#                                    painted | powder coat | anodised | plastic | bare aluminium | bare steel, or a number
+covered = ["back"]                 # faces against a wall give off nothing
+mounted = "upright"                # or "flat", lying on its back
+# sun_w_m2 = 1000                  # in the sun, with
+# sun_area_m2 = 0.015              #   the area the sun sees
+touch_max_c = 75                   # from the safety standard, for this surface material
+touch_source = "PLACEHOLDER: standard, edition, table"
+source = "PLACEHOLDER: design/enclosure.toml, box drawing"
+
+[heat]                             # the balance that finds forgotten heat
+in_w = 9.0                         # everything that enters, at the worst case
+leaves_w = 1.0                     # what leaves as something else: output power to a load outside
+source = "PLACEHOLDER: power tree"
+
+[[part]]
+ref = "Q1"
+power = 5.0                        # worst case, with its own temperature rise in RDS(on)
+path = "box"                       # box (screwed or pressed to the wall) | plate | air
+spot_mm = 12                       # size of the contact, for spreading in the wall
+rth = [
+  { what = "junction to case", k_w = 1.5, source = "PLACEHOLDER: datasheet revision, maximum" },
+  { what = "insulating pad", k_w = 0.8, source = "PLACEHOLDER: pad datasheet at the clip force" },
+]
+tj_max = 150                       # the lower of this and the policy's limit counts
+source = "PLACEHOLDER: analysis report or worksheet with this power"
+
+[[part]]
+ref = "U1"
+power = 0.6
+path = "air"
+rth = [{ what = "junction to air", k_w = 45, source = "PLACEHOLDER: datasheet, and which board it was measured on" }]
+tj_max = 125
+source = "PLACEHOLDER: power tree"
+
+# Several warm parts on one board heat each other. Give the board once, and the parts on it path = "board":
+# [[board]]
+# ref = "main board"
+# size_mm = [80, 60]               # of the board, or of the zone that the parts really warm up
+# sides = 2                        # that give off heat
+# h = 10                           # W/m2K, convection and radiation in still air; or k_w = 10 from a simulation or measurement
+# source = "PLACEHOLDER: layout, and where h comes from"
+# [[part]]
+# ref = "R1-R10"
+# count = 10                       # equal parts: power and resistances of ONE; the board gets all ten
+# power = 0.2
+# path = "board"                   # board = "main board" if there are several
+# rth = [{ what = "film to board", k_w = 60, source = "PLACEHOLDER: datasheet" }]     # to the board, never "junction to air"
+# tj_max = 155
+# not_silicon = true               # the policy's junction limit is for semiconductors
+# source = "PLACEHOLDER: analysis report"
+
+[[part]]
+ref = "PS1"                        # a module with a derating curve
+power = 2.0
+path = "air"
+derate = { full_to_c = 50, pct_per_k = 2.5, load = 0.4, max_c = 85 }      # load = fraction of its rating in use
+source = "PLACEHOLDER: datasheet revision, derating figure"
+
+[[part]]
+ref = "C1"
+power = 0.1
+path = "air"
+life = { hours = 5000, at_c = 105, need_hours = 40000, ripple_rise_k = 3, need_source = "PLACEHOLDER: requirement ID, hours powered" }
+source = "PLACEHOLDER: datasheet revision"
+
+[[part]]
+ref = "everything else"            # so that the balance closes: also what a supply delivers to loads inside the box
+power = 0.3
+path = "air"
+air_max = 85                       # the air allowed around it: take off its own rise if the limit is for the part
+source = "PLACEHOLDER: power tree"

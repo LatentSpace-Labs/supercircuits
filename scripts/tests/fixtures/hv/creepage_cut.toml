@@ -1,0 +1,28 @@
+# Made-up: reinforced barrier cut to 4 mm with an unqualified coating. Required values are
+# placeholders for the test, not taken from any standard.
+name = "barrier cut"
+[standard]
+name = "EXAMPLE-STD"
+edition = "test"
+[environment]
+altitude_m = 4000
+[[barrier]]
+name = "primary to SELV"
+grade = "reinforced"
+v_working_peak = 600
+v_transient = 6000
+clearance_req = 5.5
+clearance_req_source = "EXAMPLE-STD test, table T1"
+clearance = 8
+creepage_req = 12
+creepage_req_source = "EXAMPLE-STD test, table T1"
+creepage_req_coated = 3.4
+coated = true
+creepage = 4
+[[crossing]]
+name = "gate driver"
+barrier = "primary to SELV"
+viorm = 1500
+viotm = 8000
+package_creepage = 8
+rated_grade = "basic"

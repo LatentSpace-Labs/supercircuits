@@ -1,0 +1,48 @@
+# design/analog/<channel>.toml - one analog channel, checked by scripts/analog_check.py.
+# Every number is a placeholder showing the format. Enter each spec with its requirement ID and
+# each term with the datasheet (MPN, revision) or analysis it comes from.
+
+name = "example channel"
+
+[[budget]]
+name = "channel accuracy"
+spec = 0.5                         # from design/design.md
+unit = "% FS"
+spec_source = "PLACEHOLDER: requirement ID"
+
+[[budget.term]]                    # one per error source, over the full temperature range
+name = "shunt tolerance"
+value = 0.1
+kind = "static"                    # static (removable by calibration) | drift | noise | nonlinearity
+calibrated = true                  # removed by the production calibration?
+residual = 0.01                    # what is left after calibration (calibrator uncertainty)
+source = "PLACEHOLDER: MPN and datasheet revision"
+
+[[budget.term]]
+name = "shunt TCR over temperature"
+value = 0.05
+kind = "drift"
+source = "PLACEHOLDER: MPN and datasheet revision"
+
+[[budget.term]]
+name = "ADC error after calibration"
+value = 0.2
+kind = "drift"
+source = "PLACEHOLDER: MCU datasheet revision, ADC characteristics table"
+
+[[sar_drive]]
+name = "ADC input"
+bits = 12
+t_acq = 1e-6                       # acquisition time at the sample rate used
+r = 100                            # series R between driver and pin
+c = 1e-9                           # C at the pin
+c_sample = 10e-12                  # ADC sampling capacitor
+v_ref = 3.3
+adc_source = "PLACEHOLDER: ADC datasheet revision"
+
+[[range]]
+name = "signal range"
+full_scale = 3.3
+bits = 12
+signal_min = 0.165                 # smallest signal that must be resolved
+resolution_req_pct = 1

@@ -1,0 +1,18 @@
+# Made-up 28 V input filter with an estimated noise source.
+name = "28 V filter"
+[filter]
+p_in = 165
+v_in_min = 20
+zout_peak = 0.71
+zout_peak_source = "simulation: analysis/reports/filter-zout.md"
+l = 4.7e-6
+c = 10e-6
+r_damp = 0.39
+[[emission]]
+test = "CE102"
+freq = 250e3
+source_dbuv = 109
+source_evidence = "estimate from operating point"
+atten_db = 70
+limit_dbuv = 51
+limit_source = "EXAMPLE-STD test, table T1"

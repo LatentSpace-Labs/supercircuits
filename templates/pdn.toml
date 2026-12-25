@@ -1,0 +1,43 @@
+# design/pdn/<rail>.toml - one power rail's decoupling, checked by scripts/pdn_check.py.
+# Every number is a placeholder showing the format. Effective capacitance is the value at the
+# rail's DC bias and temperature from the maker's curve; ESL is the mounted value (part + pads
+# + vias + spreading) and becomes a layout constraint.
+
+name = "example rail"
+
+[rail]
+voltage = 1.0
+ripple_fraction = 0.03             # allowed ripple + noise as a fraction of the rail
+i_step = 2                         # load step, A
+f_min = 1e3
+f_max = 2e7                        # above this the device package covers it (vendor PDN guide)
+source = "PLACEHOLDER: device datasheet revision, supply tolerance table"
+f_max_source = "PLACEHOLDER: device vendor PDN guide revision"
+
+[vrm]
+r = 0.001                          # closed-loop output resistance
+l = 20e-9                          # output inductance above the loop crossover
+
+[[cap]]
+name = "bulk polymer 330u"
+count = 2
+c_eff = 330e-6
+esr = 0.01                         # controlled ESR damps the regulator-to-ceramic peak
+esl = 2e-9
+source = "PLACEHOLDER: MPN and datasheet revision"
+
+[[cap]]
+name = "22u 0805"
+count = 6
+c_eff = 15e-6                      # at the DC bias, not nominal
+esr = 0.004
+esl = 0.8e-9                       # mounted
+source = "PLACEHOLDER: MPN, DC-bias curve at the rail voltage"
+
+[[cap]]
+name = "1u 0402"
+count = 20
+c_eff = 0.8e-6
+esr = 0.01
+esl = 0.5e-9
+source = "PLACEHOLDER: MPN, DC-bias curve at the rail voltage"

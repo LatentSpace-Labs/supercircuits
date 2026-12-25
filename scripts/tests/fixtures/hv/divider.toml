@@ -1,0 +1,10 @@
+# Made-up: 1 kV sense divider of four 0805 parts rated 150 V each.
+name = "1 kV divider"
+[[string]]
+name = "HV sense top"
+v_max = 1000
+n = 4
+r_each = 1e6
+v_rating = 150
+p_rating = 0.125
+rating_source = "EXAMPLE-R1 datasheet rev A"

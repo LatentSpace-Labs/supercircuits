@@ -1,0 +1,78 @@
+# design/converters/<rail>.toml for a flyback, checked by scripts/converter_check.py.
+# SI units. Every number needs a source. Leave a value out rather than guess it: that row is then UNVERIFIED.
+# The numbers here show the format; they are not a design.
+
+name = "isolated 12 V"
+topology = "flyback"
+mode = "dcm"                 # dcm: the primary current returns to 0 in every cycle; ccm: it does not
+vin = [18, 32]               # min, max steady
+# vin_transient = 50         # what the switch and rectifier must also survive while switching
+vout = 12
+iout_max = 0.5
+# iout_min = 0.02            # least load, if the controller cannot skip cycles
+fsw = [135e3, 165e3]
+efficiency = 0.82            # estimate, until the losses are worked out
+
+[spec]
+ripple_pp = 0.12
+load_step = 0.25
+load_step_dv = 0.6
+
+[transformer]
+lp = 12e-6                   # primary inductance
+tol = 0.1
+ns_np = 0.8                  # secondary turns / primary turns; stacked secondaries counted together
+isat_hot = 5.5               # primary current at which the core saturates, hot
+irms_rated = 2.5
+l_leak = 0.24e-6             # leakage seen from the primary, secondaries shorted: measured, or the winder's limit
+c_switch_node = 150e-12      # primary + secondary x (Ns/Np)^2 + switch Coss
+
+[controller]
+dmax = 0.48                  # lowest guaranteed maximum duty
+ton_min = 200e-9             # longest minimum on-time, blanking included
+ilim_peak_max = 4.6
+ilim_peak_min = 3.6          # datasheet minimum: full power must still fit under it
+skips_cycles = "yes, below 1.0 V at COMP"     # leave out if it cannot
+
+[switch]
+vds = 150                    # at 25 C
+vds_corner = 138             # at the coldest operating temperature: breakdown falls when cold
+v_spike = 35                 # from the clamp design or a simulation
+v_clamp = 50                 # clamp voltage across the primary
+
+[rectifier]
+vrrm = 100
+vrrm_corner = 100
+vf = 0.6
+stack = 1                    # equal secondaries in series, each with its own rectifier
+ring = 1.2                   # ringing factor on the reverse voltage
+
+[input]
+hot_plug_checked = "TVS clamps the cable ringing below the switch rating"
+
+[[cin]]
+name = "10u 50V X7R 1210"
+n = 2
+c = 10e-6
+v_rated = 50
+retention = 0.5
+irms_rated = 3.0
+
+[[cout]]
+name = "22u 25V X7R 1210"
+n = 2
+c = 22e-6
+v_rated = 25
+retention = 0.7
+esr = 0.004
+
+[loop]
+fc = 8e3
+# phase_margin_deg = 58
+# margin_source = "simulation: analysis/reports/iso12-loop.md"
+
+[losses]
+rds_ctrl_hot = 0.12
+t_fall = 20e-9
+theta_ja = 45
+ambient_max = 70

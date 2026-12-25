@@ -1,0 +1,27 @@
+# Made-up: two groups that anti-resonate.
+name = "two group fixture"
+
+[rail]
+voltage = 3.3
+ripple_fraction = 0.03
+i_step = 0.5
+f_min = 1e5
+f_max = 1e8
+source = "EXAMPLE spec REQ-3"
+f_max_source = "EXAMPLE-CPU PDN guide rev A"
+
+[[cap]]
+name = "22u"
+count = 2
+c_eff = 15e-6
+esr = 0.004
+esl = 2e-9
+source = "EXAMPLE-C22 DC-bias curve at 3.3 V"
+
+[[cap]]
+name = "100n"
+count = 16
+c_eff = 90e-9
+esr = 0.02
+esl = 1.5e-9
+source = "EXAMPLE-C100 DC-bias curve at 3.3 V"

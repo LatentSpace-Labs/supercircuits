@@ -1,0 +1,32 @@
+[params.R_pull]
+value = 2500.0
+source = "calc: 4 x 10k in parallel"
+used_in = [{ file = "model.py", pattern = 'Rpull\s*=\s*([0-9.eE+\-*/ ]+)' }]
+[params.R_div]
+value = 9400.0
+source = "calc"
+[params.R_shunt]
+value = 0.1
+source = "calc"
+used_in = [{ file = "model.py", pattern = 'Rsh\s*=\s*([0-9.eE+-]+)' }]
+[params.L_par]
+value = 3e-9
+source = "assumption"
+[networks.pull]
+refs = "R1-R4"
+topology = "parallel"
+param = "R_pull"
+[networks.div]
+refs = "R5 R6"
+topology = "series"
+param = "R_div"
+[networks.dec]
+refs = "C1-C3"
+topology = "parallel"
+value = 3e-7
+[stress.Q1_v]
+ref = "Q1"
+kind = "semiconductor_voltage"
+applied = 90.0
+rated = 100.0
+source = "test"

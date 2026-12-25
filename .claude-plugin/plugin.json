@@ -1,0 +1,9 @@
+{
+  "name": "supercircuits",
+  "displayName": "Supercircuits",
+  "description": "An agentic skills framework and engineering methodology for electrical, electronics, power electronics and embedded systems",
+  "version": "0.28.0",
+  "author": { "name": "LatentSpace" },
+  "license": "MIT",
+  "keywords": ["pcb", "hardware", "electronics", "power-electronics", "embedded", "kicad", "spice", "bom", "dfm", "test"]
+}

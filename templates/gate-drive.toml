@@ -1,0 +1,87 @@
+# design/drives/<stage>.toml - one file per switch stage, checked by scripts/gate_drive_check.py.
+# Device and driver values come from their datasheets (record revision and page in the ledger).
+# Leave a value out rather than guess it: the checker marks that row UNVERIFIED. SI units.
+# Example: one leg of a 48 V half-bridge with a bootstrap driver (made-up values).
+
+name = "half-bridge leg A"
+[stage]
+switches = 2                  # switches this driver feeds (gate power row)
+
+[device]                      # the switch
+vgs_abs_max = 20
+vgs_abs_min = -20
+vgs_full = 6                  # lowest Vgs at which Rds(on) is specified
+vth_min_hot = 1.8             # Vth minimum at the hottest Tj (Vth falls with temperature)
+qg = 60e-9                    # total gate charge at the drive voltage
+ciss = 4.3e-9
+cgd = 25e-12                  # Crss at the bus voltage
+rg_int = 1.2
+vds_rated = 100
+# t_turnoff = 30e-9           # datasheet turn-off delay + fall at your Rg; else estimated
+# i_pulse_rated = 200         # SOA current at the pulse width and hot case (pulsed stages)
+# avalanche_rated = true      # silicon MOSFETs usually; GaN never
+
+[driver]
+v_drive = [11.4, 12.6]        # driver supply min, max
+r_source = 2.5                # output pull-up resistance (datasheet, or V / I_peak as an estimate in the ledger)
+r_sink = 2.0
+uvlo_falling_min = 6.5
+# supervisor_falling_min = 10.6   # external supervisor holding the inputs low, if any (min falling threshold)
+uvlo_hb_falling_max = 6.6     # high-side (bootstrap) UVLO
+prop_mismatch_max = 17e-9     # high/low delay mismatch, max over temperature
+
+[gate]                        # layout values: estimates now, extracted after routing
+rg_on = 4.7
+rg_off = 1.0
+l_gate = 5e-9                 # gate loop: driver out -> gate -> source -> driver return
+l_cs = 0.5e-9                 # inductance shared by the gate loop and the power loop
+
+[switching]
+fsw = 200e3
+dv_dt = 5e9                   # switch-node slew seen by the off device
+di_dt = 0.5e9
+t_edge = 15e-9                # fastest edge to measure
+t_dead = 80e-9
+t_on_max = 4.75e-6            # longest high-side on-time (bootstrap)
+t_off_min = 250e-9            # shortest low-side on-time (bootstrap refresh)
+i_load = 10
+# t_on_unbounded = true       # 100 % duty possible: a bootstrap alone cannot do it
+
+[bootstrap]
+c = 0.47e-6
+retention = 0.7               # DC-bias retention at the drive voltage
+i_load = 1.5e-3               # driver high-side Iq + gate pull-down + leakage
+vf = 0.6
+v_drop_allowed = 0.5
+
+[measure]                     # instruments for bring-up
+scope_bw = 200e6
+probe_bw = 200e6
+current_bw = 100e6
+
+[fault]
+hw_on_time_limit = "driver interlock; controller max duty 95 %"
+
+# Pulsed stages add:
+# [pulse]
+# control = "ballast"         # switch and series resistor: rise = 2.2 L / R; or "regulated": a loop holds the current
+# i_pulse = 30
+# t_pulse = 2e-6
+# rep_rate = 1e3
+# v_bank = 36
+# c_bank = 200e-6
+# c_retention = 1.0           # film or polymer; ceramics from the DC-bias curve
+# r_loop = 0.6                # ballast + sense + Rds(on) hot
+# i_droop_max = 0.02          # how far the current may fall inside the pulse, from the flatness requirement
+# l_loop = 10e-9              # whole loop with load and its connection: estimate now; extracted after layout
+# t_switch = 5e-9             # the switch's own 10-90 % edge at its gate resistor (datasheet or simulation)
+# t_rise_max = 50e-9
+# v_supply = 37
+# supply_i_avg_max = 0.5
+# r_charge = 10               # resistor from v_supply to the bank; leave out if a converter charges it
+# clamp = "2 x 100 V Schottky, drain to bank"
+# v_peak_drain = 55           # from the clamp design or a measurement
+# [load]
+# v_load = 18                 # at the pulse current
+# max_pulse_width = 10e-6
+# max_duty = 0.01

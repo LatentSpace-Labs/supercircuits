@@ -1,0 +1,25 @@
+Reference,Quantity,Manufacturer,Manufacturer Part Number,Description
+Q1,1,Example Semi,EXQ6015-T,N-MOSFET 60 V 15 mOhm
+Q2,1,Example Semi,EXQ3001-T,P-MOSFET 60 V reverse-polarity (NRND - see note)
+U1,1,Example Semi,EXG2100-T,Gate driver 12 V 2 A
+U2,1,Example Semi,EXB4805-T,Buck converter 60 V 0.5 A
+U3,1,Example Semi,EXM3214-T,MCU 3.3 V 14-bit ADC
+U4,1,Example Semi,EXA1110-T,Current-sense amplifier gain 10
+U5,1,Example Semi,EXL3303-T,LDO 3.3 V 150 mA
+U7,1,Example Semi,EXT0001-T,Temperature sensor I2C (optional)
+D1,1,Example Semi,EXD6002-T,Schottky 60 V 2 A
+D2,1,Example Semi,EXZ0033-T,TVS 33 V
+R1-R4,4,Example Passives,EXR1206-0R10,0.1 Ohm 1% 1206
+R5,1,Example Passives,EXR0603-10R0,10 Ohm 1% 0603
+R6 R7,2,Example Passives,EXR0603-10K0,10 kOhm 1% 0603
+R8,1,Example Passives,EXR0603-100K,100 kOhm 1% 0603
+R9,1,Example Passives,EXR0603-13K3,13.3 kOhm 1% 0603
+R10,1,Example Passives,EXR0603-25K5,25.5 kOhm 1% 0603
+C1-C4,4,Example Passives,EXC1210-475-50,4.7 uF 50 V X7R 1210
+C5-C10,6,Example Passives,EXC0402-104-50,100 nF 50 V X7R 0402
+C12 C13,2,Example Passives,EXC0402-105-16,1 uF 16 V X5R 0402
+C14,1,Example Passives,EXC0603-106-10,10 uF 10 V X5R 0603
+L1,1,Example Magnetics,EXL-22U-1A,22 uH 1 A
+J1,1,Example Connectors,EXJ-TB2,Terminal block 2-way 24 V input
+J2,1,Example Connectors,EXJ-FAN4,Fan connector 4-way
+J3,1,Example Connectors,EXJ-SWD10,Debug header 2x5 1.27 mm

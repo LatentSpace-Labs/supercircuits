@@ -1,0 +1,7 @@
+{
+  "name": "latentspace-hardware",
+  "owner": { "name": "LatentSpace" },
+  "plugins": [
+    { "name": "supercircuits", "source": "./", "description": "An agentic skills framework and engineering methodology for electrical, electronics, power electronics and embedded systems" }
+  ]
+}

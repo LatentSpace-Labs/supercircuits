@@ -1,0 +1,97 @@
+[board]
+name = "demo"
+title = "Relay node (made-up example)"
+rev = "A"
+driven = ["+12V", "GND"]
+[parts.J1]
+footprint = "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal"
+source = "made-up datasheet J1 rev A p.2"
+symbol = "Connector:Screw_Terminal_01x02"
+value = "12 V in"
+block = "Supply"
+pins = { 1 = "+12V", 2 = "GND" }
+[parts.U1]
+footprint = "Package_TO_SOT_SMD:SOT-223-3_TabPin2"
+source = "made-up datasheet U1 rev A p.2"
+symbol = "Regulator_Linear:AMS1117-3.3"
+value = "AMS1117-3.3"
+block = "Supply"
+pins = { 1 = "GND", 2 = "+3V3", 3 = "+12V" }
+[parts.C1]
+footprint = "Capacitor_SMD:C_1206_3216Metric"
+source = "made-up datasheet C1 rev A p.2"
+symbol = "Device:C"
+value = "10uF 25V"
+block = "Supply"
+pins = { 1 = "+12V", 2 = "GND" }
+[parts.C2]
+footprint = "Capacitor_SMD:C_1206_3216Metric"
+source = "made-up datasheet C2 rev A p.2"
+symbol = "Device:C"
+value = "22uF 6.3V"
+block = "Supply"
+pins = { 1 = "+3V3", 2 = "GND" }
+[parts.U2]
+footprint = "Package_TO_SOT_SMD:SOT-23-6"
+source = "made-up datasheet U2 rev A p.2"
+value = "EXM0-8"
+mpn = "EXM0-8"
+block = "Controller"
+names = { 1 = "VDD:power_in", 2 = "PA0:bidirectional", 3 = "PA1:bidirectional", 4 = "GND:power_in", 5="RST:input", 6="PA2:bidirectional"}
+pins = { 1 = "+3V3", 2 = "RELAY_ON", 3 = "NC", 4 = "GND", 5="RST_N", 6="SENSE" }
+[parts.U3]
+footprint = "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm"
+source = "made-up datasheet U3 rev A p.2"
+symbol = "Amplifier_Operational:LM358"
+value = "LM358"
+block = "Controller"
+pins = { 1 = "SENSE", 2 = "SENSE", 3 = "SENSE_IN", 4 = "GND", 5 = "GND", 6 = "BUF_FB", 7 = "BUF_FB", 8 = "+12V" }
+[parts.R1]
+footprint = "Resistor_SMD:R_0805_2012Metric"
+source = "made-up datasheet R1 rev A p.2"
+symbol = "Device:R"
+value = "10k"
+block = "Controller"
+pins = { 1 = "+3V3", 2 = "RST_N" }
+[parts.R2]
+footprint = "Resistor_SMD:R_0805_2012Metric"
+source = "made-up datasheet R2 rev A p.2"
+symbol = "Device:R"
+value = "1k"
+block = "Relay drive"
+pins = { 1 = "RELAY_ON", 2 = "GATE" }
+[parts.R3]
+footprint = "Resistor_SMD:R_0805_2012Metric"
+source = "made-up datasheet R3 rev A p.2"
+symbol = "Device:R"
+value = "4k7"
+block = "Controller"
+pins = { 1 = "+12V", 2 = "SENSE_IN" }
+[parts.Q1]
+footprint = "Package_TO_SOT_SMD:SOT-23"
+source = "made-up datasheet Q1 rev A p.2"
+symbol = "Transistor_FET:2N7002"
+value = "2N7002"
+block = "Relay drive"
+pins = { 1 = "GATE", 2 = "GND", 3 = "COIL_N" }
+[parts.D1]
+footprint = "Diode_SMD:D_SOD-123"
+source = "made-up datasheet D1 rev A p.2"
+symbol = "Diode:1N4148"
+value = "1N4148"
+block = "Relay drive"
+pins = { 1 = "+12V", 2 = "COIL_N" }
+[parts.K1]
+footprint = "Relay_THT:Relay_SPDT_Omron_G5V-1"
+source = "made-up datasheet K1 rev A p.2"
+symbol = "Relay:G5V-1"
+value = "G5V-1 12V"
+block = "Relay drive"
+pins = { 1 = "NCON", 2 = "+12V", 5 = "COM", 6="COM", 9 = "COIL_N", 10 = "NOPEN" }
+[parts.J2]
+footprint = "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-3-5.08_1x03_P5.08mm_Horizontal"
+source = "made-up datasheet J2 rev A p.2"
+symbol = "Connector:Screw_Terminal_01x03"
+value = "contacts"
+block = "Relay drive"
+pins = { 1 = "NCON", 2 = "COM", 3 = "NOPEN" }

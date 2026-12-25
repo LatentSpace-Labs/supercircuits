@@ -1,0 +1,29 @@
+# Made-up boost from a 5 V USB source with a pulsed load.
+name = "12V boost"
+topology = "boost"
+vin = [4.5, 5.25]
+vout = 12
+iout_max = 1
+iout_pulse = 2
+fsw = 500e3
+efficiency = 0.88
+[source]
+i_max = 3.0
+note = "USB Type-C 5 V at 3 A"
+[controller]
+ilim_peak_max = 10
+[inductor]
+l = 2.2e-6
+tol = 0.2
+isat_hot = 9
+irms_rated = 8
+[[cout]]
+name = "22u 25V X7R 1206"
+n = 4
+c = 22e-6
+v_rated = 25
+retention = 0.32
+[loop]
+fc = 15e3
+phase_margin_deg = 60
+margin_source = "estimate from EVB scaling"
