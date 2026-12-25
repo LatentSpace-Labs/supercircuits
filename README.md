@@ -19,20 +19,46 @@ Guide to the process and every skill: [docs/PROCESS.md](docs/PROCESS.md).
 
 ## Flow
 
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 420
+    rankSpacing: 32
+---
+flowchart TB
+  idea([Your idea]) --> brain["<b>brainstorming-hardware</b><br/>One question at a time, then 2-3 approaches<br/>scored against the limits"]
+  brain --> g1{{"<b>YOU</b> pick an approach"}}
+  g1 --> design["<b>brainstorming-hardware</b><br/>Writes design.md"]
+  design --> g2{{"<b>YOU</b> approve the design"}}
+  g2 --> plan["<b>writing-hardware-plans</b><br/>Small tasks, riskiest first,<br/>each with a check that can fail"]
+  plan --> g3{{"<b>YOU</b> approve the plan and how to run it"}}
+  g3 --> start
+
+  start["<b>starting-design-work</b><br/>Saves the state, records what already passes"]
+  start --> sub
+  start --> one
+
+  subgraph build [" "]
+    sub["<b>running-plans-with-subagents</b><br/>Background engineers, fresh reviews"]
+    one["<b>executing-hardware-plans</b><br/>One session, straight through"]
+    sub --> work["<b>For each task, the skills it needs</b><br/>Parts, circuit design, analysis,<br/>schematic, layout, design reviews"]
+    one --> work
+    work --> finish["<b>finishing-design-work</b><br/>One report with every decision"]
+  end
+
+  finish --> g4{{"<b>YOU</b> accept, ask for a review first,<br/>or leave it open"}}
+  g4 -- accept --> release["<b>releasing-for-fabrication</b><br/>Checks every release gate"]
+  release --> g5{{"<b>YOU</b> approve before anything is ordered"}}
+  g5 --> test["<b>planning-bringup-and-test</b><br/>Measured against predicted"]
+
+  classDef gate fill:#ffd66b,stroke:#9a6700,stroke-width:2px,color:#1f2328
+  class g1,g2,g3,g4,g5 gate
 ```
-brainstorming-hardware ........ one question at a time, 2-3 approaches with a recommendation
-                                YOU pick from a table scored against the limits, then approve design.md
-writing-hardware-plans ........ small tasks, riskiest first, each with a check that can fail
-                                YOU approve the plan and how to run it
-starting-design-work .......... the state before is saved, what already passes is written down
-running-plans-with-subagents .. engineers in the background with time limits, fresh reviews, or
-executing-hardware-plans ...... one session straight through
-    selecting-components, domain skills, verifying-by-analysis, capturing-schematics,
-    layout-for-performance, laying-out-boards, running-design-reviews
-finishing-design-work ......... one report with every decision; YOU choose accept, review first or leave
-releasing-for-fabrication ..... YOU approve before anything is ordered
-planning-bringup-and-test ..... measured against predicted
-```
+
+Yellow hexagons are your decisions. Everything else is the agent's work, and the name in bold is the skill it uses. The shaded box is the build:
+the agent goes through it without pausing, in one of the two ways you chose with the plan.
+
 During the build, the agent stops only for a step that cannot be undone, a safety limit, a change to
 a requirement or something you decided, or a plan so wrong that every way forward is a guess.
 Small changes to a working design go through managing-design-changes instead. debugging-hardware
