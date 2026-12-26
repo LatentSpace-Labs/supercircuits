@@ -9,6 +9,9 @@ Positions are found by a seeded search, so the same table gives the same drawing
 (`at`, `rot`, `mirror`); the rest is arranged around it. A net that cannot be wired without touching another
 one is joined by name instead, and is reported.
 
+A block may name its main path (`path`): the parts and nets that the signal or the power runs through, in order. They are
+set on one line from left to right with their nets drawn as wires, and what hangs on those nets hangs under the line.
+
 Everything here is in units of 1.27 mm, x right, y down. Python 3.11+, standard library only.
 """
 import heapq
@@ -83,6 +86,8 @@ def brief_package(ref, fp):
         return ''
     if m := PACKAGE.search(name):
         return m[1]
+    if re.match(r'(J|P|CN|TB|X|SW|K|BT|F|L|FB|Y)\d', ref) and not re.fullmatch(r'\d{4,5}', name):
+        return ''                                             # a maker's series name tells the reader nothing here
     words = name.split(' ')
     out = words[0][:16]
     for w in words[1:]:
@@ -93,7 +98,33 @@ def brief_package(ref, fp):
 
 
 def label_text(ref, part):
+    if '_lines' in part:
+        return part['_lines']
     return [t for t in (ref, str(part.get('value', '')), brief_package(ref, part.get('footprint'))) if t]
+
+
+def span(refs):
+    """R20, R21, R22, R25 in words: R20 to R22, R25."""
+    runs = []
+    for r in sorted(refs, key=lambda r: (re.match(r'[A-Za-z]+', r)[0], int(re.search(r'\d+', r)[0]))):
+        k, n = re.match(r'([A-Za-z]+)(\d+)', r).groups()
+        if runs and runs[-1][0] == k and int(n) == runs[-1][2] + 1:
+            runs[-1][2] = int(n)
+        else:
+            runs.append([k, int(n), int(n)])
+    return ', '.join(f'{k}{a}' if a == b else f'{k}{a}, {k}{b}' if b == a + 1 else f'{k}{a} to {k}{b}' for k, a, b in runs)
+
+
+def stacks_of(refs, parts):
+    """{first ref: [all refs]}: equal parts in parallel that are drawn as one symbol."""
+    whole = {}
+    for g in parallel_groups(refs, parts):
+        p = parts[g[0]]
+        whole.setdefault((re.match(r'[A-Za-z]+', g[0])[0], *(str(p.get(k)) for k in SAME), tuple(sorted(p['pins'].items()))), []).extend(g)
+    return {g[0]: g for g in whole.values()}
+
+
+SAME = ('symbol', 'names', 'value', 'mpn', 'footprint', 'dnp', 'at_pin')
 
 
 def parallel_groups(refs, parts):
@@ -105,7 +136,7 @@ def parallel_groups(refs, parts):
         p = parts[ref]
         if len(p['pins']) != 2 or {'at', 'rot', 'mirror'} & p.keys() or 'NC' in map(str.upper, p['pins'].values()):
             continue
-        kind = tuple(str(p.get(k)) for k in ('symbol', 'names', 'value', 'mpn', 'footprint', 'dnp'))
+        kind = tuple(str(p.get(k)) for k in SAME)
         found.setdefault((re.match(r'[A-Za-z]+', ref)[0], kind, tuple(sorted(p['pins'].items()))), []).append(ref)
     return [g[i:i + ROW] for g in found.values() if len(set(parts[g[0]]['pins'].values())) == 2 and len(g) >= 3
             for i in range(0, len(g), ROW) if len(g[i:i + ROW]) >= 3]
@@ -152,7 +183,7 @@ def symbol_view(pins, body, part, ref, unit_name, power_of, rot=0, mirror=False)
         just = 'centre'
     else:
         just = 'left'
-        clear = {k: max([core[0]] + [x + 1.2 for x in xs] + [m[5][2] + 0.4 for m in marks if m[3] == k]) for k, xs in (('supply', xs_up), ('ground', xs_down))}
+        clear = {k: max([core[0]] + [x + 1.2 for x in xs] + [m[5][2] + 1.0 for m in marks if m[3] == k]) for k, xs in (('supply', xs_up), ('ground', xs_down))}
         spots = [(core[0], core[1] - 0.6 - h, xs_up), (clear['supply'], core[1] - 0.6 - h, []), (clear['ground'], core[3] + 0.6, [])]
         spots = [s for s in spots if not any(s[0] - 0.8 <= x <= s[0] + w + 0.8 for x in s[2])]
         near = [m[5] for m in marks]
@@ -198,11 +229,15 @@ def row_views(group, parts, rows_of, body_of_ref, power_of):
     return out
 
 
+def tag_width(net):
+    return text_width(net) + 3.6
+
+
 def tag_views(net, note):
-    """A net that leaves the block: an arrow with the name, and where it goes."""
-    w = max(text_width(net) + 3.2, 0.72 * text_width(note) + 1)
-    right = {'pins': {'1': (0, 0, 180)}, 'core': (0.4, -1, w, 1), 'box': (0, -1.1, w, 2.9 if note else 1.1), 'side': 'right'}
-    left = {'pins': {'1': (0, 0, 0)}, 'core': (-w, -1, -0.4, 1), 'box': (-w, -1.1, 0, 2.9 if note else 1.1), 'side': 'left'}
+    """A net that leaves the block: an arrow with the name, and beside it where it goes."""
+    w = tag_width(net) + (0.72 * text_width(note) + 1 if note else 0)
+    right = {'pins': {'1': (0, 0, 180)}, 'core': (0.4, -1, w, 1), 'box': (0, -1.1, w, 1.1), 'side': 'right'}
+    left = {'pins': {'1': (0, 0, 0)}, 'core': (-w, -1, -0.4, 1), 'box': (-w, -1.1, 0, 1.1), 'side': 'left'}
     return [left, right]
 
 
@@ -247,7 +282,20 @@ def wire_cost(points):
     return c
 
 
-def arrange(items, wires, seed, steps):
+def rail_cost(rail, p):
+    """From a pin to the nearest point of a line that is already drawn."""
+    best = 1e9
+    for (x0, y0), (x1, y1) in rail:
+        dx = max(min(x0, x1) - p[0], 0, p[0] - max(x0, x1))
+        dy = max(min(y0, y1) - p[1], 0, p[1] - max(y0, y1))
+        sx = min(max(p[0], min(x0, x1)), max(x0, x1)) - p[0]
+        sy = min(max(p[1], min(y0, y1)), max(y0, y1)) - p[1]
+        ahead = sx * DIRS[p[2]][0] + sy * DIRS[p[2]][1]
+        best = min(best, dx + dy + (3.5 if dx and dy else 0) + (5 - 0.8 * ahead if ahead < 0 else 2 if ahead == 0 and (dx or dy) else 0))
+    return best
+
+
+def arrange(items, wires, seed, steps, keep=()):
     """Find places: no overlaps, short and straight wires, signals left to right."""
     rnd = random.Random(seed)
     of = {i: [] for i in range(len(items))}
@@ -272,12 +320,19 @@ def arrange(items, wires, seed, steps):
                 dy = min(a[3], b[3] + o.y) - max(a[1], b[1] + o.y) + gap
                 if dy > 0:
                     c += hard * (3 + min(dx, dy) + 0.1 * dx * dy)
+        for b in keep:                                       # nothing stands on the main line
+            dx, dy = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+            if dx > 0 and dy > 0:
+                c += hard * (3 + min(dx, dy))
         return c
 
     def cost(i, hard):
         it = items[i]
         c = crowd(i, hard) + it.v.get('dislike', 0)
         for w in of[i]:
+            if w.get('rail'):
+                c += sum(rail_cost(w['rail'], it.pin(n)) for j, n in w['ends'] if j == i)
+                continue
             pts = [items[j].pin(n) for j, n in w['ends'] if j in placed or j == i]
             if len(pts) > 1:
                 c += wire_cost(pts)
@@ -473,10 +528,30 @@ class Router:
             self.used.setdefault(a, {}).setdefault(k, set()).add(d)
             self.used.setdefault(b, {}).setdefault(k, set()).add((d + 2) % 4)
 
-    def net(self, k, ends):
+    def lay(self, k, lines):
+        """Draw the straight lines of a main path, unless something stands in the way. Returns the nodes of each."""
+        ways = []
+        for a, b in lines:
+            n = abs(b[0] - a[0]) + abs(b[1] - a[1])
+            ux, uy = ((b[0] > a[0]) - (b[0] < a[0])), ((b[1] > a[1]) - (b[1] < a[1]))
+            ways.append([(a[0] + ux * i, a[1] + uy * i) for i in range(n + 1)])
+        if any(p in self.block or self.pins.get(p, k) != k or any(n != k for n in self.used.get(p, {})) for w in ways for p in w):
+            return []
+        for w in ways:
+            self.add(k, w)
+        return [set(w) for w in ways]
+
+    def net(self, k, ends, lines=()):
         """Wire the pins of one net together. Returns the groups of pins that could not be joined."""
         todo = list(dict.fromkeys(ends))
-        trees = [({p[:2]}, [p]) for p in todo]
+        laid = []                                             # lines that touch are one tree
+        for line in self.lay(k, lines) if lines else ():
+            touch = [t for t in laid if t & line]
+            laid = [t for t in laid if not t & line] + [line.union(*touch)]
+        trees = [(t, [p for p in todo if p[:2] in t]) for t in laid]
+        trees = [t for t in trees if t[1]]
+        on = [p for t in trees for p in t[1]]
+        trees += [({p[:2]}, [p]) for p in todo if p not in on]
         merged = {}
         for t in trees:
             merged.setdefault(next(iter(t[0])), t)
@@ -525,20 +600,20 @@ class Router:
 
 def route(items, wires):
     """Wire every net, hardest first when a try fails. Returns (router, {net number: loose groups})."""
-    order = sorted(range(len(wires)), key=lambda k: wire_cost([items[i].pin(n) for i, n in wires[k]['ends']]) if len(wires[k]['ends']) > 1 else 0)
+    order = sorted(range(len(wires)), key=lambda k: -1 if wires[k].get('rail') else wire_cost([items[i].pin(n) for i, n in wires[k]['ends']]) if len(wires[k]['ends']) > 1 else 0)
     best = None
     for _ in range(4):
         r = Router(items, wires)
         loose = {}
         for k in order:
-            groups = r.net(k, [items[i].pin(n) for i, n in wires[k]['ends']])
+            groups = r.net(k, [items[i].pin(n) for i, n in wires[k]['ends']], wires[k].get('rail', ()))
             if len(groups) > 1:
                 loose[k] = groups
         if best is None or len(loose) < len(best[1]):
             best = (r, loose)
         if not loose:
             break
-        order = [k for k in order if k in loose] + [k for k in order if k not in loose]
+        order.sort(key=lambda k: (not wires[k].get('rail'), k not in loose))
     return best
 
 
@@ -573,14 +648,280 @@ def is_power(net, board):
     return 'supply' if SUPPLY.match(net) else None
 
 
-def draw(refs, parts, syms, units_of, body_of, board, goes, tries=3, seed=1):
-    """Arrange and wire one block. goes: {net: the pins it reaches on other sheets, in words}.
+def follow(path, refs, parts, board):
+    """The main path of a block as [('part', ref, unit letter) or ('net', name)] and the net between each two parts.
+
+    Raises ValueError when a name is not in the block, or two neighbours have no net in common."""
+    steps, nets = [], {n for r in refs for n in parts[r]['pins'].values()}
+    for word in map(str, path):
+        m = re.fullmatch(r'([A-Za-z]+\d+)([A-Z]?)', word)
+        if m and m[1] in refs:
+            steps.append(('part', m[1], m[2]))
+        elif word in nets:
+            steps.append(('net', word, ''))
+        else:
+            raise ValueError(f'{word} is no part and no net of this block')
+    links = []
+    for a, b in zip(steps, steps[1:]):
+        if a[0] == b[0] == 'net':
+            raise ValueError(f'nothing stands between the nets {a[1]} and {b[1]}: name the part')
+        if 'net' in (a[0], b[0]):
+            net, ref = (a[1], b[1]) if a[0] == 'net' else (b[1], a[1])
+            if net not in parts[ref]['pins'].values():
+                raise ValueError(f'{ref} has no pin on {net}')
+        else:
+            both = [n for n in dict.fromkeys(parts[a[1]]['pins'].values()) if n in parts[b[1]]['pins'].values()
+                    and not re.fullmatch(r'NC|N/C|DNC', n, re.I) and is_power(n, board) != 'ground']
+            if not both:
+                raise ValueError(f'{a[1]} and {b[1]} have no net in common')
+            only = [n for n in both if not is_power(n, board)]
+            net = (only or both)[0]
+        links.append(net)
+    return steps, links
+
+
+def carried(refs, parts, syms, units_of, board, goes):
+    """Supply nets that are made or passed on in this block: drawn as wires, so that the power can be followed."""
+    out, count = set(), {}
+    for ref in refs:
+        types = {r[0]: r[2] for rows in units_of(syms[ref]).values() for r in rows}
+        series = re.match(r'(F|L|FB)\d', ref) and len(parts[ref]['pins']) == 2
+        for num, net in parts[ref]['pins'].items():
+            count[net] = count.get(net, 0) + 1
+            if series or types.get(num) == 'power_out':
+                out.add(net)
+    out |= {n for n, k in count.items() if k <= 6 and not goes.get(n)}      # a small supply of this block alone
+    return {n for n in out if count[n] > 1 and is_power(n, board) == 'supply'}
+
+
+def along(items, steps, links, tags, kinds):
+    """Set the main path on a line from left to right, and hang on it what belongs under it. Returns {net: lines}."""
+    find = {}
+    for it in items:
+        if it.kind in ('part', 'row'):
+            find.setdefault(it.key[0], []).append(it)
+    on_path = {s[1] for s in steps if s[0] == 'part'}
+    lines, used = {}, set()
+
+    def nets_of(it):
+        return {n: it.part['pins'].get(n) for n in it.v['pins']}
+
+    def hangers(net):
+        """Two-pin parts from this net to ground, and strings of them that end on ground (dividers, a resistor with its LED)."""
+        out = []
+        for ref, its in sorted(find.items(), key=lambda f: (f[0][0] == 'C', list(find).index(f[0]))):
+            it = its[0]
+            if ref in on_path or ref in used or it.fixed or len(its) > 1 or len(it.v['pins']) != 2 or net not in nets_of(it).values():
+                continue
+            chain, at, seen = [it], next((x for x in nets_of(it).values() if x != net), net), {net}
+            while kinds.get(at) is None and at not in seen and at not in links and len(chain) < 4:
+                seen.add(at)
+                step = [q[0] for r, q in find.items() if r not in on_path and r not in used and not q[0].fixed and len(q) == 1 and q[0] not in chain
+                        and len(q[0].v['pins']) == 2 and at in nets_of(q[0]).values()]
+                step.sort(key=lambda q: (not any(kinds.get(x) == 'ground' for x in nets_of(q).values()), q.key[0][0] == 'C'))
+                if not step:
+                    break
+                chain.append(step[0])
+                at = next((x for x in nets_of(step[0]).values() if x != at), at)
+            if kinds.get(at) == 'ground':
+                used.update(c.key[0] for c in chain)
+                out.append(chain)
+        return out
+
+    def upright(it, top):
+        for i, v in enumerate(it.views):
+            if any(it.part['pins'].get(n) == top and p[2] == 90 for n, p in v['pins'].items()) and {p[2] for p in v['pins'].values()} == {90, 270}:
+                it.view = i
+                return next(n for n, p in v['pins'].items() if p[2] == 90)
+        return None
+
+    x, y = 0, 0                                               # the end of the line so far
+    start = None                                              # where the net now being drawn began
+    spot_in, spot_out = {}, {}                                # where each net can be left upwards: before a part, after a part
+
+    def hang(net, after=None):
+        nonlocal x
+        def near(chain):                                      # a divider stands beside the part that reads it, the rest beyond
+            mid = {n for it in chain for n in nets_of(it).values()} - {net}
+            return bool(after and mid & set(n for n in nets_of(after).values() if kinds.get(n) is None))
+        for chain in sorted(hangers(net), key=lambda c: (near(c), len(c) == 1)):
+            tops, at = [], net
+            for it in chain:
+                n = upright(it, at)
+                if n is None:
+                    break
+                tops.append(n)
+                at = next(q for q in nets_of(it).values() if q != at)
+            if len(tops) < len(chain):
+                continue
+            left = min(it.v['box'][0] - it.v['pins'][n][0] for it, n in zip(chain, tops))
+            px, py = math.ceil(x + 2 - left), y + 2
+            for it, n in zip(chain, tops):
+                it.x, it.y, it.fixed = px - it.v['pins'][n][0], py - it.v['pins'][n][1], True
+                low = next(p for q, p in it.v['pins'].items() if q != n)
+                py = low[1] + it.y + 2
+                x = max(x, it.box()[2])
+            lines.setdefault(net, []).append(((px, y), (px, y + 2)))
+            for it, nxt, n in zip(chain, chain[1:], tops[1:]):
+                low = next(p for q, p in it.v['pins'].items() if q != tops[chain.index(it)])
+                name = nxt.part['pins'][n]
+                lines.setdefault(name, []).append(((low[0] + it.x, low[1] + it.y), nxt.pin(n)[:2]))
+            if len(chain) > 1:                                # what else goes from the middle of the string to ground stands beside it
+                name, low = chain[-1].part['pins'][tops[-1]], chain[-1].pin(tops[-1])
+                for ref, its in find.items():
+                    it = its[0]
+                    if ref in on_path or ref in used or it.fixed or len(its) > 1 or len(it.v['pins']) != 2 or name not in nets_of(it).values() \
+                            or not any(kinds.get(q) == 'ground' for q in nets_of(it).values()):
+                        continue
+                    n = upright(it, name)
+                    if n is None:
+                        continue
+                    used.add(ref)
+                    px = math.ceil(x + 2 - it.v['box'][0] + it.v['pins'][n][0])
+                    it.x, it.y, it.fixed = px - it.v['pins'][n][0], low[1] - it.v['pins'][n][1], True
+                    x = max(x, it.box()[2])
+                    lines[name] += [((low[0], low[1] - 1), (px, low[1] - 1)), ((px, low[1] - 1), (px, low[1]))]
+
+    def tag(net, side):
+        t = next((t for t in tags if t.net == net and not t.fixed), None)
+        if t:
+            t.view, t.fixed = side, True
+        return t
+    todo = [s for i, s in enumerate(steps) if s[0] == 'part']
+    first, last = steps[0], steps[-1]
+    net_in = [links[i - 1] if i else None for i, s in enumerate(steps) if s[0] == 'part']
+    net_out = [links[i] if i < len(links) else None for i, s in enumerate(steps) if s[0] == 'part']
+    if first[0] == 'net':
+        t = tag(first[1], 0)
+        if t:
+            t.x = t.y = 0
+        start = (0, 0)
+        x = 1
+    for k, (_, ref, letter) in enumerate(todo):
+        a, b = net_in[k], net_out[k]
+        its = find.get(ref, [])
+        its = [i for i in its if not i.fixed and (not letter or i.key[1] == ord(letter) - 64)]
+        its.sort(key=lambda i: -sum(n in nets_of(i).values() for n in (a, b) if n))
+        if not its:
+            return {}                                         # placed by hand: that wins
+        it = its[0]
+        best = None
+        for i, v in enumerate(it.views):
+            ins = [n for n in v['pins'] if it.part['pins'].get(n) == a] if a else [None]
+            outs = [n for n in v['pins'] if it.part['pins'].get(n) == b] if b else [None]
+            for p in ins or [None]:
+                for q in outs or [None]:
+                    if p is not None and p == q:
+                        continue
+                    good = (0 if p is None else {180: 6, 90: 4}.get(v['pins'][p][2], 0)) + (0 if q is None else {0: 6, 90: 3, 270: 1}.get(v['pins'][q][2], 0)) \
+                        - 0.6 * v.get('dislike', 0)
+                    if best is None or good > best[0]:
+                        best = (good, i, p, q)
+        _, it.view, p, q = best
+        v = it.v
+        if a:
+            begin = x
+            hang(a, it)
+            if start is not None:
+                t = tag(a, 1)                                 # the net also goes elsewhere: an arrow above the line
+                if t:
+                    t.view = 0
+                    x = max(math.ceil(x) + 2, math.ceil(begin - t.v['box'][0]) + 1)
+                    t.x, t.y = x, y - 4
+                    lines.setdefault(a, []).append(((x, y), (x, y - 4)))
+        if p is not None:
+            px, py, d = v['pins'][p]
+            others = sum(c[2] == 180 and it.part['pins'].get(n) not in (a, 'NC') for n, c in v['pins'].items())
+            x += 3 + (7 if others and len(v['pins']) > 3 else 0)
+            drop = {180: 0, 90: 3, 270: -3, 0: 0}[d]
+            it.x, it.y = math.ceil(x - min(v['box'][0], px)), y + drop - py
+            at = (px + it.x, py + it.y)
+            spot_in[a] = (at[0] - 2, y)
+            if start is not None and d != 0:
+                lines.setdefault(a, []).append((start, (at[0], y)))
+                if drop:
+                    lines[a].append(((at[0], y), at))
+        else:
+            it.x, it.y = math.ceil(x + 2 - v['box'][0]), y - (v['pins'][q][1] if q is not None else 0)
+        it.fixed = True
+        used.add(ref)
+        x = max(x, it.box()[2]) + 3 * (ref[0] == 'J')         # room for a supply flag beside a connector
+        start = None
+        if q is not None:
+            px, py, d = v['pins'][q]
+            at = (px + it.x, py + it.y)
+            spot_out[b] = (at[0] + 2, at[1])
+            if d == 0:
+                y, start, x = at[1], at, max(x, at[0])
+            elif d in (90, 270):
+                y = at[1] + (-3 if d == 90 else 3)
+                start = (at[0], y)
+                lines.setdefault(b, []).append((at, start))
+            others = sum(c[2] == 0 and it.part['pins'].get(n) not in (b, 'NC') for n, c in v['pins'].items())
+            x += 6 if others and len(v['pins']) > 3 else 0
+    if last[0] == 'net' or links and start is not None:
+        hang(last[1] if last[0] == 'net' else links[-1])
+    if last[0] == 'net':
+        if start is not None:
+            x = math.ceil(x) + 2
+            t = tag(last[1], 1)
+            if t:
+                t.x, t.y = x, y
+                lines.setdefault(last[1], []).append((start, (x, y)))
+            else:
+                ends = [q for ln in lines.get(last[1], ()) for q in ln if q[1] == y]
+                if ends:
+                    lines[last[1]].append((start, max(ends)))
+    order = list(dict.fromkeys(links))
+    def reach(its):
+        at = [order.index(n) for n in nets_of(its[0]).values() if n in order]
+        return max(at) - min(at) if len(at) == 2 else 0
+    for ref, its in sorted(find.items(), key=lambda f: reach(f[1])):      # feedback, clamps: parts from one net of the line to a later one
+        # stand above it, the short ones under the long ones
+        it = its[0]
+        ends = list(nets_of(it).values())
+        if ref in used or ref in on_path or it.fixed or len(its) > 1 or len(ends) != 2 or not set(ends) <= set(order) or ends[0] == ends[1]:
+            continue
+        a, b = sorted(ends, key=order.index)
+        i = next((i for i, v in enumerate(it.views) if any(it.part['pins'].get(n) == a and q[2] == 180 for n, q in v['pins'].items())), None)
+        if i is None or a not in spot_in or b not in spot_out or spot_in[a][0] >= spot_out[b][0]:
+            continue
+        it.view = i
+        (xl, yl), (xr, yr) = spot_in[a], spot_out[b]
+        roof = min([q.box()[1] for q in items if q.fixed and q.box()[0] < xr + 1 and xl - 1 < q.box()[2] and q.box()[1] < max(yl, yr)] + [yl, yr])
+        n = next(n for n, q in it.v['pins'].items() if it.part['pins'].get(n) == a)
+        m = next(q for q in it.v['pins'] if q != n)
+        wide = it.v['pins'][m][0] - it.v['pins'][n][0]
+        it.x = (xl + xr - wide) // 2 - it.v['pins'][n][0]
+        it.y = math.floor(roof - 1.5 - it.v['core'][3])
+        if it.pin(n)[0] < xl or it.pin(m)[0] > xr:
+            continue
+        it.fixed = True
+        used.add(ref)
+        yy = it.pin(n)[1]
+        lines.setdefault(a, []).extend([((xl, yl), (xl, yy)), ((xl, yy), it.pin(n)[:2])])
+        lines.setdefault(b, []).extend([((xr, yr), (xr, yy)), (it.pin(m)[:2], (xr, yy))])
+    return {n: [ln for ln in v if ln[0] != ln[1]] for n, v in lines.items()}
+
+
+def draw(refs, parts, syms, units_of, body_of, board, goes, tries=3, seed=1, path=(), stack=True, flags=()):
+    """Arrange and wire one block. goes: {net: the pins it reaches on other sheets, in words}. path: see follow().
 
     Returns symbols, wires, dots, marks (supply symbols), tags, names, notes, box and the nets joined by name."""
     kinds, nc = {}, re.compile(r'^(NC|N/C|DNC)$', re.I)
     for ref in refs:
         for net in parts[ref]['pins'].values():
             kinds.setdefault(net, is_power(net, board))
+    steps, links = follow(path, refs, parts, board) if path else ([], [])
+    rails = (carried(refs, parts, syms, units_of, board, goes) | {n for n in links if kinds.get(n) == 'supply'}) - {None}
+    kinds.update(dict.fromkeys(rails))
+    parts, stacks = dict(parts), stacks_of(refs, parts) if stack else {}
+    for first, group in stacks.items():
+        p = parts[first]
+        parts[first] = {**p, '_lines': [span(group), f"{len(group)} x {p.get('value', '')}", *label_text(first, p)[2:]]}
+    where = {r: g[0] for g in stacks.values() for r in g}
+    steps = [(k, where.get(n, n), u) for k, n, u in steps]
+    refs = [r for r in refs if where.get(r, r) == r]
     items, banks, alone = [], {}, []
     shared = {}
     for ref in refs:
@@ -619,12 +960,13 @@ def draw(refs, parts, syms, units_of, body_of, board, goes, tries=3, seed=1):
             body = body_of(syms[ref], unit)
             turns = [(0, False)]
             letter = re.match(r'[A-Za-z]+', ref)[0]
-            if len(rows) == 2:
+            plug = letter in ('J', 'P', 'CN', 'TB', 'X') or 'left' in part and 'right' in part
+            if plug or part.get('names') and len(rows) <= 4 and 'amps' not in part:
+                turns = [(0, False)] if 'left' in part else [(0, False), (0, True)]
+            elif len(rows) == 2:
                 turns = [(0, False), (90, False), (180, False), (270, False)]
-            elif letter in ('J', 'P', 'CN', 'TB', 'X') or part.get('names') and len(rows) <= 4 and 'amps' not in part:
-                turns = [(0, False), (0, True)]
             elif letter == 'Q':
-                turns = [(0, False), (0, True), (90, False), (180, False), (270, False)]
+                turns = [(0, False), (0, True), (90, False), (180, False), (270, False), (90, True), (270, True)]
             elif letter == 'D':
                 turns = [(0, False), (90, False), (180, False), (270, False)]
             if 'rot' in part or 'mirror' in part:
@@ -634,7 +976,7 @@ def draw(refs, parts, syms, units_of, body_of, board, goes, tries=3, seed=1):
                 v = symbol_view(rows, body, part, ref, name, power, rot, mirror)
                 ds = {n: v['pins'][n][2] for n in v['pins']}
                 bad = sum(6 for n, k in power.items() if k == 'ground' and ds[n] != 270) + sum(6 for n, k in power.items() if k == 'supply' and ds[n] != 90)
-                if len(rows) == 2:
+                if len(rows) == 2 and not plug:
                     if any(power.values()) and bad and 'rot' not in part:
                         continue                              # a part to ground or a supply always stands upright
                     bad = 0 if any(power.values()) else 2.5 * (ds[rows[0][0]] in (90, 270))
@@ -662,7 +1004,7 @@ def draw(refs, parts, syms, units_of, body_of, board, goes, tries=3, seed=1):
                 continue
             if kinds.get(net):
                 x, y, d = it.v['pins'][num]
-                if len(it.rows) == 2 and 'rot' not in it.part or (x, y) in direct:
+                if (x, y) in direct:
                     continue
                 supply.setdefault((net, i, d), []).append((i, num, y if d in (0, 180) else x))
                 continue
@@ -702,13 +1044,42 @@ def draw(refs, parts, syms, units_of, body_of, board, goes, tries=3, seed=1):
                     items[i].flow.append((i, j))
                     items[j].flow.append((i, j))
 
+    keep = []
+    if steps:
+        lines = along(items, steps, links, [it for it in items if it.kind == 'tag'], kinds)
+        for w in wires:
+            if not w.get('power') and lines.get(w['net']):
+                w['rail'] = lines[w['net']]
+                keep += [(min(a[0], b[0]) - .6, min(a[1], b[1]) - .6, max(a[0], b[0]) + .6, max(a[1], b[1]) + .6) for a, b in w['rail']]
+
+    for it in items:                                          # a big part or connector stands still, the arrows of its nets beside its pins
+        wide = it.kind == 'part' and (it.part.get('_big') or re.match(r'(J|P|CN|TB|X)\d', it.key[0]) and len(it.v['pins']) > 3)
+        if not wide or it.fixed:
+            continue
+        beside = []
+        for w in wires:
+            mine = [n for i, n in w['ends'] if items[i] is it]
+            t = next((items[i] for i, _ in w['ends'] if items[i].kind == 'tag'), None)
+            if t and not t.fixed and len(mine) == 1 and len(w['ends']) == 2 and it.pin(mine[0])[2] in (0, 180):
+                beside.append((t, mine[0]))
+        if not it.part.get('_big') and len(beside) < 3:
+            continue
+        done = [q.box() for q in items if q.fixed]
+        if done:
+            room = max([q.v['box'][2] - q.v['box'][0] for q, n in beside if it.v['pins'][n][2] == 180] + [0])
+            it.x, it.y = math.ceil(max(b[2] for b in done) + room + 8 - it.v['box'][0]), math.ceil(min(b[1] for b in done) - it.v['box'][1])
+        it.fixed = True
+        for t, n in beside:
+            x, y, d = it.pin(n)
+            t.x, t.y, t.view, t.fixed = x + 3 * DIRS[d][0], y, 1 if d == 0 else 0, True
+
     best = None
     n = sum(not it.fixed for it in items)
     start = [(it.x, it.y, it.view) for it in items]
     for t in range((tries if n else 1) if items else 0):       # a block of rows between supplies has nothing to arrange
         for it, (x, y, v) in zip(items, start):
             it.x, it.y, it.view = x, y, v
-        arrange(items, wires, seed + t, min(45000, 1500 + 900 * n))
+        arrange(items, wires, seed + t, min(45000, 1500 + 900 * n), keep)
         r, loose = route(items, wires)
         score = untidy(items, wires, r, loose)
         if best is None or score < best[0]:
@@ -755,6 +1126,7 @@ def draw(refs, parts, syms, units_of, body_of, board, goes, tries=3, seed=1):
                 x, y, d = group[1][0]
                 fig['names'].append((w['net'], x, y, d, 'join'))
     lines = [(min(a[0], b[0]) - .1, min(a[1], b[1]) - .1, max(a[0], b[0]) + .1, max(a[1], b[1]) + .1) for a, b in fig['wires']]
+    ink = list(lines)
     tagged = {t['net'] for t in fig['tags']}
     for k, w in enumerate(wires):                             # every wired net carries its name once
         if k in loose or w.get('power') or w['net'] in tagged:
@@ -869,6 +1241,22 @@ def draw(refs, parts, syms, units_of, body_of, board, goes, tries=3, seed=1):
                 fig['names'].append((net, px, py + 2, 0, 'tag'))
             boxes.append((x, y, x + wide, py + 4))
             x += wide
+    for s in list(fig['symbols']):                            # the other parts of a stack lie under the one that is seen
+        for other in stacks.get(s['ref'], [])[1:]:
+            fig['symbols'].append({**s, 'ref': other, 'lines': [], 'under': s['ref']})
+    fig['stacks'] = stacks
+    fig['rails'] = {}
+    for net in kinds:                                         # a place for the supply flag of a net that stays in this block
+        if kinds[net] or goes.get(net) or nc.match(net):
+            continue
+        runs = [sg for k, w in enumerate(wires) if w['net'] == net and k not in loose for sg in r.segments(k)[0]]
+        spots = [(x, y) for (x, y), (x2, y2) in runs if y == y2 for x in range(x, x2 + 1)] or [p for sg in runs for p in sg]
+        spots = [p for p in spots if len(r.used.get(p, ())) == 1] or spots
+        if spots:
+            x, y = min(spots, key=lambda p: (sum(q[0] < p[0] + 1.2 and p[0] - 1.2 < q[2] and q[1] < p[1] - .2 and p[1] - 2.2 < q[3] for q in taken + ink), p))
+            fig['rails'][net] = (x, y)
+            if net in flags:                                  # KiCad joins a pin to the end of a wire, not to its middle
+                fig['wires'] = [q for a, b in fig['wires'] for q in ([(a, (x, y)), ((x, y), b)] if a[1] == b[1] == y and a[0] < x < b[0] else [(a, b)])]
     b = union(boxes) if boxes else (0, 0, 10, 10)
     fig['box'] = b
     fig['score'] = best[0] if best else 0

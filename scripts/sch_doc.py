@@ -16,7 +16,7 @@ The source is Markdown (headings, tables, lists, **bold**, `code`, images) with 
 `# Heading` is a section with a banner; every sheet starts a page. On lines of their own:
 
     {{contents}}            the list of headings
-    {{sheet: Supply}}       the drawn sheet of that block, and its notes from [blocks."Supply"] in the table
+    {{sheet: Supply}}       that sheet: its figures, each with the notes from [blocks."<name>"] in the table
     {{sheets}}              every sheet, one after the other
     {{connectors}}          pin tables of every connector (J, P, CN, TB, X), from the table
     {{bom}}                 the parts, grouped. If the project has a bom.csv ("BOM:" line in the front block for another
@@ -509,15 +509,19 @@ def flow(d):
 
 # ---------------------------------------------------------------- sheets
 
-def drawn_box(tree):
-    """The part of a sheet that holds the circuit, mm: symbols, wires and labels; not titles and notes."""
+def drawn_box(tree, top=-1e9, end=1e9):
+    """The part of a sheet that holds the circuit, mm: symbols, wires and labels; not titles and notes. top, end: between these heights only."""
     libs = {s[1]: s for s in st.kids(st.kids(tree, 'lib_symbols')[0], 'symbol')} if st.kids(tree, 'lib_symbols') else {}
     xs, ys = [], []
 
     def add(x, y, a=0.0, b=0.0):
         xs.extend((float(x) - a, float(x) + a))
         ys.extend((float(y) - b, float(y) + b))
+    def here(y):
+        return top <= float(y) < end
     for s in st.kids(tree, 'symbol'):
+        if not here(st.kids(s, 'at')[0][2]):
+            continue
         at, sym = st.kids(s, 'at')[0], libs.get(st.kids(s, 'lib_id')[0][1])
         unit = int(st.kids(s, 'unit')[0][1]) if st.kids(s, 'unit') else 1
         x0, x1, y0, y1 = st.extent(sym, unit) if sym and not st.kids(sym, 'extends') else (-3, 3, -3, 3)
@@ -525,18 +529,33 @@ def drawn_box(tree):
             x, y = draw.turn(px, py, float(at[3]) if len(at) > 3 else 0, bool(st.kids(s, 'mirror')))
             add(float(at[1]) + x, float(at[2]) + y)
         for p in st.kids(s, 'property'):
-            if p[1] in ('Reference', 'Value', 'Package') and 'hide' not in st.dump(p):
+            if p[1] in ('Reference', 'Value', 'Package', 'Stack', 'Stack value', 'Pins') and 'hide' not in st.dump(p):
                 q = st.kids(p, 'at')[0]
                 add(q[1], q[2], 1.1 * len(p[2]) if p[1] != 'Reference' else 2, 1)
     for w in st.kids(tree, 'wire'):
         for p in st.kids(st.kids(w, 'pts')[0], 'xy'):
-            add(p[1], p[2])
+            if here(p[2]):
+                add(p[1], p[2])
+    notes = {}                                                # "to U5, fig. J" beside an arrow
+    for g in st.kids(tree, 'text'):
+        if re.match(r'(to|from) ', g[1]):
+            y = round(float(st.kids(g, 'at')[0][2]), 1)
+            notes[y] = max(notes.get(y, 0), len(g[1]))
     for k in ('global_label', 'label', 'hierarchical_label'):
         for g in st.kids(tree, k):
             at = st.kids(g, 'at')[0]
-            wide = max(1.1 * len(g[1]) + 5, 26 if k == 'global_label' else 0)
+            if not here(at[2]):
+                continue
+            wide = max(1.1 * len(g[1]) + 5, 8 + 1.1 * len(g[1]) + 1.0 * notes.get(round(float(at[2]), 1), 0) if k == 'global_label' else 0)
             add(float(at[1]) + (wide / 2 if float(at[3]) < 180 else -wide / 2), at[2], wide / 2, 3)
     return (min(xs) - 3, min(ys) - 3, max(xs) + 3, max(ys) + 3) if xs else None
+
+
+def figures_on(tree):
+    """[(title, from height, to height)] of the figures on a sheet, top down; a drawing without figure titles is one figure."""
+    at = sorted((float(st.kids(x, 'at')[0][2]), re.sub(r'^Figure [A-Z]+: ', '', x[1])) for x in st.kids(tree, 'text') if re.match(r'Figure [A-Z]+: ', x[1]))
+    ends = [y for y, _ in at[1:]] + [1e9]
+    return [(title, y, end) for (y, title), end in zip(at, ends)] or [(None, -1e9, 1e9)]
 
 
 def sheet_files(root):
@@ -550,7 +569,7 @@ def sheet_files(root):
 
 
 def kicad_svgs(root):
-    """{sheet name: svg text cut to the circuit}"""
+    """{figure name: svg text cut to the circuit}; under the sheet name if the sheet has no figure titles"""
     cli = os.environ.get('KICAD_CLI') or shutil.which('kicad-cli')
     if not cli:
         raise Bad('kicad-cli is not installed: the sheets cannot be drawn into the document')
@@ -565,21 +584,41 @@ def kicad_svgs(root):
             svg = files.get(stem) or next((f for s, f in files.items() if re.sub(r'\W', '', s) == re.sub(r'\W', '', stem)), None)
             if not svg or not file.exists():
                 continue
-            text = svg.read_text(encoding='utf-8')
-            box = drawn_box(st.parse(file.read_text(encoding='utf-8')))
-            text = text[text.index('<svg'):]
-            m = re.search(r'viewBox="([\d.\s-]+)"', text)
-            if box and m:
-                w, h = map(float, m[1].split()[2:])
-                x0, y0, x1, y1 = max(0, box[0]), max(0, box[1]), min(w, box[2]), min(h, box[3])
-                head = f'<svg class="sheet" xmlns="http://www.w3.org/2000/svg" viewBox="{x0:.2f} {y0:.2f} {x1 - x0:.2f} {y1 - y0:.2f}" style="width:{min(100, (x1 - x0) / 1.25):.0f}%">'
-                text = head + text[text.index('>') + 1:]
+            whole, tree = svg.read_text(encoding='utf-8'), st.parse(file.read_text(encoding='utf-8'))
+            whole = whole[whole.index('<svg'):]
+            m = re.search(r'viewBox="([\d.\s-]+)"', whole)
             for a, c in INK.items():
-                text = re.sub(re.escape(a), c, text, flags=re.I)
-            text = re.sub(r'<(title|desc)>.*?</\1>', '', text, flags=re.S)
-            text = re.sub(r'<text[^>]*opacity="0"[^>]*>.*?</text>', '', text, flags=re.S)
-            out[name] = re.sub(r'(\d+\.\d\d)\d+', r'\1', text)
+                whole = re.sub(re.escape(a), c, whole, flags=re.I)
+            whole = re.sub(r'<(title|desc)>.*?</\1>', '', whole, flags=re.S)
+            whole = re.sub(r'<text[^>]*opacity="0"[^>]*>.*?</text>', '', whole, flags=re.S)
+            whole = re.sub(r'(\d+\.\d\d)\d+', r'\1', whole)
+            for title, top, end in figures_on(tree) if file != root else [(None, -1e9, 1e9)]:         # the first page only lists them
+                text, box = whole, drawn_box(tree, top, end)
+                if box and m:
+                    w, h = map(float, m[1].split()[2:])
+                    x0, y0, x1, y1 = max(0, box[0]), max(0, box[1], top + 3), min(w, box[2]), min(h, box[3])
+                    head = f'<svg class="sheet" xmlns="http://www.w3.org/2000/svg" viewBox="{x0:.2f} {y0:.2f} {x1 - x0:.2f} {y1 - y0:.2f}" style="width:{min(100, (x1 - x0) / 1.7):.0f}%; max-height:{min(205, max(80, 0.75 * (y1 - y0))):.0f}mm">'
+                    text = head + text[text.index('>') + 1:]
+                out[title or name] = text
     return out
+
+
+def fit(figs, page=258.0, wide=182.0, least=0.7):
+    """Figures of one sheet, sized so that together they fill one page; left as they are if that needs less than `least` of their size. Heights in mm, text estimated."""
+    if len(figs) < 2:
+        return figs
+    text, tall, full = 14.0 + 10 * (len(figs) - 1), [], []
+    for f in figs:
+        art = re.search(r'<svg class="sheet".*?viewBox="[\d.-]+ [\d.-]+ ([\d.]+) ([\d.]+)" style="width:(\d+)%; max-height:(\d+)mm"', f)
+        full.append(wide * int(art[3]) / 100 * float(art[2]) / float(art[1]) if art else 0)          # at full width
+        tall.append(min(int(art[4]), full[-1]) if art else 0)
+        said = re.sub(r'<svg.*?</svg>', '', f, flags=re.S)
+        lines = [re.sub(r'<[^>]+>', '', x) for x in re.findall(r'<(?:p|li)\b[^>]*>.*?</(?:p|li)>', said, flags=re.S)]
+        text += 14 + 5.2 * sum(1 + len(x) // 100 for x in lines)
+    scale = (page - text) / (sum(tall) or 1)
+    if scale < least:
+        return figs
+    return [re.sub(r'(<svg class="sheet"[^>]*max-height:)\d+mm', lambda m: f'{m[1]}{min(h * scale, w):.0f}mm', f, count=1) for f, h, w in zip(figs, tall, full)]
 
 
 # ---------------------------------------------------------------- the document
@@ -606,6 +645,12 @@ class Doc:
                 self.fails.append(f'Previous: {p} is not there')
         self.sch = self.root / self.front['schematic'] if self.front.get('schematic') else None
         self.blocks = st.blocks_of(self.table) if self.table else {}
+        self.pages = st.pages_of(self.table) if self.table else {}
+        self.letters = st.figures_of(self.table) if self.table else {}
+
+    def page_of(self, name):
+        """The sheet with this name, or the one that holds the block with this name."""
+        return name if name in self.pages else next((p for p, group in self.pages.items() if name in group), None)
 
     def changed(self, block):
         """What differs in one block since the previous revision; None if there is no previous one."""
@@ -613,7 +658,7 @@ class Doc:
             return None
         a = {r: p for r, p in self.old['parts'].items() if p.get('block', 'Circuit') == block}
         b = {r: p for r, p in self.table['parts'].items() if p.get('block', 'Circuit') == block}
-        skip = {'at', 'rot', 'mirror', 'source', 'left', 'right', 'top', 'bottom'}
+        skip = {'at', 'rot', 'mirror', 'source', 'compact', 'left', 'right', 'top', 'bottom'}
         slim = lambda p: {k: v for k, v in p.items() if k not in skip}  # noqa: E731
         return sorted([r for r in a.keys() | b.keys() if r not in a or r not in b or slim(a[r]) != slim(b[r])], key=kn.ref_key)
 
@@ -634,14 +679,19 @@ class Doc:
         for key in ('title', 'design revision', 'connections', 'schematic'):
             if not self.front.get(key):
                 self.fails.append(f'the front block has no "{key.capitalize()}:" line')
-        shown = (set(self.blocks) if self.calls('sheets') else set()) | {v[1] for v in self.calls('sheet')}
+        asked = {v[1]: self.page_of(v[1]) for v in self.calls('sheet')}
+        shown = {b for p in (self.pages if self.calls('sheets') else asked.values()) for b in self.pages.get(p, ())}
         for name in self.blocks:
             if name not in shown:
                 self.fails.append(f'the sheet of block {name!r} is not in the document')
             if not self.table.get('blocks', {}).get(name, {}).get('notes'):
                 self.fails.append(f'block {name!r} has no notes: [blocks."{name}"] notes = [...] in {self.front["connections"]}')
-        for name in shown - set(self.blocks):
-            self.fails.append(f'{{{{sheet: {name}}}}}: no such block')
+        for name in [n for n, p in asked.items() if p is None]:
+            self.fails.append(f'{{{{sheet: {name}}}}}: no such block or sheet')
+        first = next((i for i, (k, v) in enumerate(self.body) if k == 'call' and v[0] in ('sheets', 'sheet')), None)
+        early = [t for i, lv, t in heads if first is not None and i < first and lv == 1 and not re.search(SECTIONS['Overview'] + '|schematic|circuit|figures', t, re.I)]
+        if early:
+            self.look.append(f'before the schematic: {", ".join(early)}. A reader wants the overview, then the figures; the rest goes behind them')
         fences = [v for k, v in self.body if k == 'fence']
         for kind, text in fences:
             if kind in ('timing', 'flow', 'plot'):
@@ -680,7 +730,8 @@ class Doc:
         foot = f'<div class="basis">Basis: {esc(basis)}</div>' if basis else ''
         return f'<figure>{head}{inner}{foot}</figure>'
 
-    def sheet(self, name, svgs, n):
+    def drawn(self, name, svgs, head):
+        """One figure: title, purpose, drawing, notes."""
         info = self.table.get('blocks', {}).get(name, {})
         diff = self.changed(name)
         state = '' if diff is None else f'<span class="same">unchanged since {esc(Path(self.front["previous"]).name)}</span>' if not diff else \
@@ -688,7 +739,14 @@ class Doc:
         art = svgs.get(name) or '<div class="missing">not drawn</div>'
         notes = ''.join(f'<li>{inline(x)}</li>' for x in info.get('notes', []))
         why = f'<p>{inline(info["purpose"])}</p>' if info.get('purpose') else ''
-        return f'<section class="sheetpage"><h2 id="s{n}">Sheet {n}: {esc(plain(name, self.blocks))} {state}</h2>{why}<figure>{art}</figure>' + (f'<ul class="notes">{notes}</ul>' if notes else '') + '</section>'
+        return f'<{head}>Figure {self.letters[name]}: {esc(plain(name, self.blocks))} {state}</{head}>{why}<figure>{art}</figure>' + (f'<ul class="notes">{notes}</ul>' if notes else '')
+
+    def sheet(self, page, svgs, n):
+        group = self.pages[page]
+        if len(group) == 1:
+            return f'<section class="sheetpage" id="s{n}">{self.drawn(group[0], svgs, "h2")}</section>'
+        parts = fit([self.drawn(b, svgs, 'h3') for b in group])
+        return f'<section class="sheetpage" id="s{n}"><h2>Sheet {n}: {esc(plain(page, self.pages))}</h2>' + ''.join(f'<div class="fig">{x}</div>' for x in parts) + '</section>'
 
     def connectors(self):
         out = []
@@ -742,7 +800,7 @@ class Doc:
 
     def bom(self):
         comps = {r: {'ref': r, 'value': str(p.get('value', '')), 'mpn': str(p.get('mpn', '')), 'manufacturer': p.get('manufacturer', ''), 'footprint': p.get('footprint', ''),
-                     'dnp': bool(p.get('dnp')), 'description': ''} for r, p in self.table['parts'].items()}
+                     'dnp': bool(p.get('dnp')), 'description': str(p.get('rating', ''))} for r, p in self.table['parts'].items()}
         rows = list(csv.reader(io.StringIO(kn.bom_csv(comps))))
         bought = self.buying()
         for title, key in (('Specification', 'spec'), ('Unit price', 'price'), ('Price basis', 'basis')):
@@ -762,7 +820,7 @@ class Doc:
 
     def render(self):
         svgs = kicad_svgs(self.sch) if self.sch and (self.calls('sheets') or self.calls('sheet')) else {}
-        number = {b: i + 2 for i, b in enumerate(self.blocks)}
+        number = {p: i + 2 for i, p in enumerate(self.pages)}
         out, toc, hid = [], [], 0
         for kind, v in self.body:
             if kind == 'head':
@@ -798,11 +856,12 @@ class Doc:
                 elif name in ('sheet', 'sheets', 'connectors', 'bom') and not self.table:
                     raise Bad(f'{{{{{name}}}}} needs a "Connections:" line in the front block')
                 elif name in ('sheet', 'sheets'):
-                    for b in self.blocks if name == 'sheets' else [arg]:
-                        if b not in self.blocks:
-                            raise Bad(f'{{{{sheet: {b}}}}}: no such block; there are {", ".join(self.blocks)}')
-                        out.append(self.sheet(b, svgs, number[b]))
-                        toc.append((2, f's{number[b]}', f'Sheet {number[b]}: {plain(b, self.blocks)}'))
+                    for p in self.pages if name == 'sheets' else [self.page_of(arg)]:
+                        if p is None:
+                            raise Bad(f'{{{{sheet: {arg}}}}}: no such block or sheet; there are {", ".join(self.pages)}')
+                        out.append(self.sheet(p, svgs, number[p]))
+                        figs = [self.letters[b] for b in self.pages[p]]
+                        toc.append((2, f's{number[p]}', f'Figure {figs[0]}: {plain(p, self.pages)}' if len(figs) == 1 else f'Figures {figs[0]} to {figs[-1]}: {plain(p, self.pages)}'))
                 elif name in ('connectors', 'bom'):
                     out.append(getattr(self, name)())
                 else:
@@ -828,7 +887,7 @@ h3 small, .same { color: #777; font-weight: normal } .same, .diff { font-size: 8
 p { margin: 6px 0 } table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 9pt } th { background: #f1ede3; text-align: left } th, td { border: 1px solid #cfcabd; padding: 4px 7px; vertical-align: top }
 tr { break-inside: avoid } .front { width: auto; margin: 6px 0 14px } .front td { border: 0; padding: 1px 14px 1px 0 } .front td:first-child { color: #777 } .bom td { font-size: 8pt; overflow-wrap: anywhere }
 figure { margin: 8px 0; break-inside: avoid; text-align: center } .ftitle { font-weight: bold; text-align: left; margin-bottom: 4px } .basis { font-size: 8.5pt; color: #666; text-align: left; margin-top: 3px }
-svg.sheet, svg.drawing, figure img { max-width: 100%; max-height: 205mm; height: auto } .sheetpage { break-before: page } h1:has(+ .sheetpage), .sheetpage + h1 { break-before: page; margin-top: 0 } h1 + .sheetpage { break-before: avoid } .notes { font-size: 9.5pt; margin: 6px 0; padding-left: 18px }
+svg.sheet, svg.drawing, figure img { max-width: 100%; max-height: 205mm; height: auto } .fig { break-inside: avoid } .fig + .fig { margin-top: 8mm; border-top: 1px solid #cfcabd; padding-top: 2mm } .sheetpage { break-before: page } h1:has(+ .sheetpage), .sheetpage + h1 { break-before: page; margin-top: 0 } h1 + .sheetpage { break-before: avoid } .notes { font-size: 9.5pt; margin: 6px 0; padding-left: 18px }
 svg text { font-family: "Helvetica Neue", Arial, "Liberation Sans", sans-serif } svg.drawing { width: 100% } .drawing .name { font-size: 11px; font-weight: bold; text-anchor: end } .drawing .small { font-size: 9.5px; fill: #444; paint-order: stroke; stroke: #fff; stroke-width: 3px } .drawing .phase { font-size: 9.5px; fill: #444; text-anchor: middle }
 .mid { text-anchor: middle } .end { text-anchor: end } .drawing .node { font-size: 11px; fill: #222 } .axis { stroke: #888; stroke-width: 1 } .mark { stroke: #ddd } .level { stroke: #888; stroke-dasharray: 3 3; stroke-width: .8 } .span { stroke: #333; fill: none }
 .edge { stroke: #444; stroke-width: 1.2 } .group { fill: #f8f8f5; stroke: #dcdcd4 } .grouptext { font-size: 11px; font-weight: bold; fill: #444 } .keys { text-align: left; margin-top: 4px } .key { font-size: 8.5pt; border: 1px solid; border-radius: 4px; padding: 1px 7px; margin-right: 6px }
@@ -869,7 +928,7 @@ def main(argv=None):
             print(f'FAIL  {f}')
         for k in doc.look:
             print(f'LOOK  {k}')
-        print(f'sch_doc: {len(fails)} FAIL, {len(doc.blocks)} sheets, {sum(k == "fence" for k, _ in doc.body)} drawings')
+        print(f'sch_doc: {len(fails)} FAIL, {len(doc.pages)} sheets with {len(doc.blocks)} figures, {sum(k == "fence" for k, _ in doc.body)} drawings')
         if a.cmd == 'check':
             return 1 if fails else 0
         out = Path(a.out) if a.out else Path(a.source).with_suffix('.html')

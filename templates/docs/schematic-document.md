@@ -8,6 +8,7 @@ Status: DRAFT | RELEASED (released only with the board's release for the same ba
 <!-- BOM: bom.csv   add this line if the parts list with specifications and prices is kept under another path -->
 <!-- Previous: revisions/<x>   add this line from the second revision on: every sheet then says what changed -->
 <!-- Check: sch_doc.py check docs/schematic.md; doc_check.py check docs/schematic.md. Build: sch_doc.py build docs/schematic.md.
+     Keep the order: overview on one page, then the schematic, then behaviour; what is looked up stands at the back.
      A section that does not apply keeps its heading and says "Not applicable: <why>". -->
 
 {{contents}}
@@ -25,19 +26,16 @@ basis = "schematic"
 [[node]]
 id = "in"
 at = [0, 0]
-text = "<block> (sheet 2)"
+text = "<block> (fig. A)"
 [[node]]
 id = "out"
 at = [1, 0]
-text = "<block> (sheet 3)"
+text = "<block> (fig. B)"
 [[edge]]
 from = "in"
 to = "out"
 text = "<net>"
 ```
-
-# Changes in this revision
-<What changed and why, with the change number. First issue: say so.>
 
 # Schematic
 {{sheets}}
@@ -131,6 +129,9 @@ dashed = true
 | What | Why it is open | How | Pass when |
 |---|---|---|---|
 | | | | |
+
+# Changes in this revision
+<What changed and why, with the change number. First issue: say so.>
 
 # Parts list
 {{bom}}

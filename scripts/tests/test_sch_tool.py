@@ -156,8 +156,22 @@ class SchToolTest(unittest.TestCase):
             out[ref] = tuple(float(v) for v in st.kids(s, 'at')[0][1:3])
         return out
 
-    def test_equal_parallel_parts_stand_in_one_row(self):
+    def one_by_one(self, **kw):
+        """parallel(), with stack = false in its only block."""
+        self.parallel(**kw)
+        block = next(iter(st.blocks_of(st.load_table(self.table))))
+        self.table.write_text(self.table.read_text() + f'[blocks."{block}"]\nstack = false\n')
+
+    def test_equal_parallel_parts_are_one_symbol_with_their_number(self):
         self.parallel()
+        self.assertEqual(self.build()[0], 0)
+        at, text = self.spots(), self.sheet().read_text()
+        self.assertEqual(len({at[f'R{20 + i}'] for i in range(5)}), 1)
+        self.assertIn('"Stack" "R20 to R24"', text)
+        self.assertIn('"Stack value" "5 x 22"', text)
+
+    def test_equal_parallel_parts_stand_in_one_row_if_asked(self):
+        self.one_by_one()
         code, out = self.build()
         self.assertEqual(code, 0, out)
         at = self.spots()
@@ -168,7 +182,7 @@ class SchToolTest(unittest.TestCase):
         self.assertGreater(steps.pop(), 0)
 
     def test_a_part_placed_by_hand_is_not_in_the_row(self):
-        self.parallel(extra='at = [60, 60]\n')
+        self.one_by_one(extra='at = [60, 60]\n')
         self.assertEqual(self.build()[0], 0)
         at = self.spots()
         self.assertEqual(len({at[f'R{i}'][1] for i in (21, 22, 23, 24)}), 1)
@@ -186,12 +200,12 @@ class SchToolTest(unittest.TestCase):
 
     def test_a_row_counts_once_towards_a_full_sheet(self):
         self.parallel(30)
-        self.assertNotIn('parts: a sheet reads well', self.run_cmd('lint', self.table, '--symbols', self.d)[1])
+        self.assertNotIn('parts: a figure reads well', self.run_cmd('lint', self.table, '--symbols', self.d)[1])
 
     def test_package_names_are_short(self):
         for ref, fp, want in (('TP1', 'TestPoint:TestPoint_Pad_D1.0mm', ''), ('D2', 'Diode_SMD:Nexperia_CFP3_SOD-123W', 'SOD-123W'), ('D1', 'Diode_SMD:D_SMB', 'SMB'),
                               ('U8', 'Package_TO_SOT_SMD:SOT-363_SC-70-6', 'SOT-363'), ('R1', 'Resistor_SMD:R_0603_1608Metric', '0603'),
-                              ('J1', 'TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal', 'TerminalBlock'), ('U1', '', '')):
+                              ('J1', 'TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal', ''), ('U1', '', '')):
             self.assertEqual(st.draw.brief_package(ref, fp), want)
 
     @unittest.skipUnless(shutil.which('kicad-cli'), 'kicad-cli not installed')
@@ -221,14 +235,136 @@ pins = { 1 = "+5V", 2 = "GND" }
         self.assertEqual(code, 0, out)
         self.assertIn('Rail: 2 parts', out)
 
-    def test_a_driven_signal_on_one_sheet_gets_the_label_of_its_flag(self):
+    def test_the_flag_of_a_driven_signal_stands_on_its_sheet(self):
         self.table.write_text(TABLE.replace('"+5V", "GND"]', '"+5V", "GND", "SENSE"]\nsignal = ["SENSE"]') + self.CAPS.replace('1 = "+5V"', '1 = "SENSE"').replace('2 = "GND"', '2 = "+5V"', 1))
         code, out = self.build()
         self.assertEqual(code, 0, out)
         text = self.sheet('rail').read_text()
-        self.assertIn('(global_label "SENSE"', text)
-        self.assertNotIn('(label "SENSE"', text)
-        self.assertIn('to its supply flag (sheet 1)', text)
+        self.assertNotIn('(global_label "SENSE"', text)
+        self.assertIn('PWR_FLAG', text)
+
+    # input connector, resistor in series, regulator, output: the supply runs through all of them
+    LINE = '''[board]
+title = "Made-up"
+driven = ["VIN", "GND"]
+[parts.J1]
+value = "in"
+mpn = "EXJ"
+footprint = "x:j"
+source = "p.1"
+block = "Input"
+names = { 1 = "1:passive", 2 = "2:passive" }
+pins = { 1 = "VIN", 2 = "GND" }
+[parts.F1]
+symbol = "Tiny:RES"
+value = "1 A"
+mpn = "EXF"
+footprint = "x:f"
+block = "Input"
+pins = { 1 = "VIN", 2 = "VIN_F" }
+[parts.C1]
+symbol = "Tiny:RES"
+value = "1 uF"
+rating = "X7R 25 V"
+mpn = "EXC"
+footprint = "x:c"
+block = "Input"
+pins = { 1 = "VIN_F", 2 = "GND" }
+[parts.U1]
+value = "EXR33"
+mpn = "EXR33"
+footprint = "x:y"
+source = "p.2"
+block = "Input"
+names = { 1 = "IN:power_in", 2 = "GND:power_in", 3 = "OUT:power_out" }
+pins = { 1 = "VIN_F", 2 = "GND", 3 = "+3V3" }
+[parts.U2]
+value = "EXCPU"
+mpn = "EXCPU"
+footprint = "x:z"
+source = "p.3"
+block = "Processor"
+names = { %s }
+pins = { %s }
+[blocks."Input"]
+path = [%s]
+notes = ["F1 is the fuse."]
+[blocks."Processor"]
+notes = ["U2 runs from 3.3 V."]
+'''
+
+    def line(self, path='"J1", "F1", "U1", "+3V3"', extra=''):
+        names = ', '.join(['1 = "VDD:power_in"', '2 = "VSS:power_in"'] + [f'{i} = "P{i}:bidirectional"' for i in range(3, 33)])
+        pins = ', '.join(['1 = "+3V3"', '2 = "GND"'] + [f'{i} = "NC"' for i in range(3, 33)])
+        self.table.write_text(self.LINE % (names, pins, path) + extra)
+
+    def test_the_main_path_is_one_line_of_wires(self):
+        self.line()
+        code, out = self.build()
+        self.assertEqual(code, 0, out)
+        tree = st.parse(self.sheet('input').read_text())
+        at = {next(p[2] for p in st.kids(s, 'property') if p[1] == 'Reference'): [float(v) for v in st.kids(s, 'at')[0][1:3]] for s in st.kids(tree, 'symbol')}
+        self.assertLess(at['J1'][0], at['F1'][0])
+        self.assertLess(at['F1'][0], at['U1'][0])
+        self.assertGreater(at['C1'][1], at['F1'][1])              # what goes to ground hangs under the line
+        used = [st.kids(s, 'lib_id')[0][1] for s in st.kids(tree, 'symbol')]
+        self.assertFalse([u for u in used if 'VIN' in u], used)   # the supply is a wire here, not a symbol per pin
+        ys = [{float(p[2]) for p in st.kids(st.kids(w, 'pts')[0], 'xy')} for w in st.kids(tree, 'wire')]
+        self.assertIn({at['F1'][1]}, ys)
+
+    def test_a_path_that_is_not_connected_fails(self):
+        for path, want in (('"J1", "U1"', 'J1'), ('"J1", "R99"', 'R99')):
+            with self.subTest(path):
+                self.line(path)
+                code, out = self.run_cmd('lint', self.table, '--symbols', self.d)
+                self.assertEqual(code, 1, out)
+                self.assertRegex(out, "FAIL +path of block 'Input'.*" + want)
+
+    def test_blocks_with_the_same_sheet_share_a_page(self):
+        self.line()
+        t = self.table.read_text()
+        for b in ('Input', 'Processor'):
+            t = t.replace(f'[blocks."{b}"]\n', f'[blocks."{b}"]\nsheet = "All"\n')
+        self.table.write_text(t)
+        code, out = self.build()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(st.kids(st.parse(self.out.read_text()), 'sheet')), 1)
+        text = self.sheet('all').read_text()
+        self.assertIn('"Figure A: Input"', text)
+        self.assertIn('"Figure B: Processor"', text)
+        self.assertIn('fig. B', text)
+
+    def test_a_big_part_shows_the_pins_in_use(self):
+        self.line()
+        self.assertEqual(self.build()[0], 0)
+        text = self.sheet('processor').read_text()
+        self.assertIn('30 open pins not drawn', text)
+        self.assertEqual(len(st.kids(st.parse(text), 'no_connect')), 0)
+        self.line(extra='')
+        self.table.write_text(self.table.read_text().replace('value = "EXCPU"', 'value = "EXCPU"\ncompact = false'))
+        self.build('--force')
+        text = self.sheet('processor').read_text()
+        self.assertNotIn('open pins not drawn', text)
+        self.assertEqual(len(st.kids(st.parse(text), 'no_connect')), 30)
+
+    def test_a_rating_is_kept_but_not_printed(self):
+        self.line()
+        self.build()
+        tree = st.parse(self.sheet('input').read_text())
+        found = [p for s in st.kids(tree, 'symbol') for p in st.kids(s, 'property') if p[1] == 'Rating' and p[2] == 'X7R 25 V']
+        self.assertEqual(len(found), 1)
+        self.assertIn('hide', st.dump(found[0]))
+        self.table.write_text(self.table.read_text().replace('value = "1 uF"', 'value = "1 uF X7R"'))
+        self.assertRegex(self.run_cmd('lint', self.table, '--symbols', self.d)[1], 'DRAWING +C1: dielectric or tolerance')
+
+    @unittest.skipUnless(shutil.which('kicad-cli'), 'kicad-cli not installed')
+    def test_kicad_reads_a_path_and_a_big_part_back(self):
+        self.line()
+        self.build()
+        n = self.d / 'k.net'
+        subprocess.run(['kicad-cli', 'sch', 'export', 'netlist', '--format', 'kicadsexpr', '-o', str(n), str(self.out)], check=True, capture_output=True)
+        code, out = self.run_cmd('check', self.table, n)
+        self.assertEqual(code, 0, out)
 
     def test_an_edited_sheet_is_not_overwritten(self):
         self.two_blocks()
