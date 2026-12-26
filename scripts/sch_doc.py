@@ -603,22 +603,22 @@ def kicad_svgs(root):
     return out
 
 
-def fit(figs, page=258.0, wide=182.0, least=0.7):
-    """Figures of one sheet, sized so that together they fill one page; left as they are if that needs less than `least` of their size. Heights in mm, text estimated."""
+def fit(figs, page=258.0, wide=182.0, least=0.5):
+    """Figures of one sheet at one scale, as large as the page they share allows; left as they are if that is below `least`. Heights in mm, text estimated."""
     if len(figs) < 2:
         return figs
-    text, tall, full = 14.0 + 10 * (len(figs) - 1), [], []
+    text, size = 14.0 + 10 * (len(figs) - 1), []
     for f in figs:
-        art = re.search(r'<svg class="sheet".*?viewBox="[\d.-]+ [\d.-]+ ([\d.]+) ([\d.]+)" style="width:(\d+)%; max-height:(\d+)mm"', f)
-        full.append(wide * int(art[3]) / 100 * float(art[2]) / float(art[1]) if art else 0)          # at full width
-        tall.append(min(int(art[4]), full[-1]) if art else 0)
+        art = re.search(r'<svg class="sheet".*?viewBox="[\d.-]+ [\d.-]+ ([\d.]+) ([\d.]+)" style="width:(\d+)%', f)
+        w, h, share = map(float, art.groups()) if art else (1, 0, 0)
+        size.append((h, wide * share / 100 / w))                                                     # height on the sheet, scale at full width
         said = re.sub(r'<svg.*?</svg>', '', f, flags=re.S)
         lines = [re.sub(r'<[^>]+>', '', x) for x in re.findall(r'<(?:p|li)\b[^>]*>.*?</(?:p|li)>', said, flags=re.S)]
-        text += 14 + 5.2 * sum(1 + len(x) // 100 for x in lines)
-    scale = (page - text) / (sum(tall) or 1)
-    if scale < least:
+        text += 14 + 5.2 * sum(1 + len(x) // 110 for x in lines)
+    scale = next((k / 100 for k in range(110, int(100 * least) - 1, -1) if sum(h * min(k / 100, most) for h, most in size) <= page - text), None)
+    if not scale:
         return figs
-    return [re.sub(r'(<svg class="sheet"[^>]*max-height:)\d+mm', lambda m: f'{m[1]}{min(h * scale, w):.0f}mm', f, count=1) for f, h, w in zip(figs, tall, full)]
+    return [re.sub(r'(<svg class="sheet"[^>]*max-height:)\d+mm', lambda m: f'{m[1]}{h * min(scale, most):.0f}mm', f, count=1) for f, (h, most) in zip(figs, size)]
 
 
 # ---------------------------------------------------------------- the document
