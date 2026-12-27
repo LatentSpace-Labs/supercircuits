@@ -6,7 +6,8 @@
 Reads one rail file (template: templates/converter.toml), evaluates every row at the worst corner
 of input voltage, inductor tolerance and current limit, and prints a worksheet with PASS / FAIL /
 UNVERIFIED per row. An input the check needs but the file does not give makes that row
-UNVERIFIED; the only defaults (efficiency, inductor tolerance) are printed as rows of their own.
+UNVERIFIED, and so does a default used in its place (efficiency, inductor tolerance, rectifier drop
+and ringing). Every part names its source. A key that is not in the template is bad input.
 Exit code: 0 all PASS, 1 any FAIL, 2 bad input, 3 only UNVERIFIED rows left.
 
 Buck and boost are worked in continuous conduction. A flyback is worked in discontinuous conduction
@@ -18,8 +19,13 @@ or a Bode measurement (designing-power-converters, references/compensation.md).
 
 Python 3.11+, standard library only.
 """
-import argparse, json, math, sys, tomllib
+import math, sys
+from functools import partial
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import worksheet  # noqa: E402
+from worksheet import Sheet, rng, sourced  # noqa: E402
 
 DEFAULTS = {  # used only when no policy file is given; each is also in templates/policy.toml [converters]
     'isat_margin': 0.2, 'inductor_current': 0.75, 'cap_voltage': 0.7, 'ton_min_margin': 1.25,
@@ -27,56 +33,37 @@ DEFAULTS = {  # used only when no policy file is given; each is also in template
     'semiconductor_voltage': 0.8, 'phase_margin_min_deg': 45, 'gain_margin_min_db': 10,
 }
 P = dict(DEFAULTS)
-
-
-class Sheet:
-    def __init__(self):
-        self.rows = []
-        self.ceff = None
-
-    def row(self, name, value, unit, limit=None, ok=None, note=''):
-        status = 'INFO' if ok is None and limit is None else ('UNVERIFIED' if ok is None else ('PASS' if ok else 'FAIL'))
-        self.rows.append({'row': name, 'value': value, 'unit': unit, 'limit': limit, 'status': status, 'note': note})
-
-    def missing(self, name, what):
-        self.rows.append({'row': name, 'value': None, 'unit': '', 'limit': None, 'status': 'UNVERIFIED',
-                          'note': f'needs {what}'})
-
-
-def rng(v):
-    """[min, max] or a single number -> (min, max)."""
-    if isinstance(v, (list, tuple)):
-        return float(min(v)), float(max(v))
-    return float(v), float(v)
-
-
-def load_policy(path):
-    p = dict(DEFAULTS)
-    if not path:
-        return p, 'defaults (no policy file)'
-    data = tomllib.loads(Path(path).read_text())
-    prof = data.get('project', {}).get('derating_profile', 'industrial')
-    der = data.get('derating', {}).get(prof, {})
-    p['inductor_current'] = der.get('inductor_current', p['inductor_current'])
-    p['cap_voltage'] = der.get('capacitor_ceramic_voltage', p['cap_voltage'])
-    p['tj_max_c'] = der.get('tj_max_c', p['tj_max_c'])
-    p['semiconductor_voltage'] = der.get('semiconductor_voltage', p['semiconductor_voltage'])
-    p.update({k: v for k, v in data.get('converters', {}).items() if k in DEFAULTS})
-    return p, f'{path} (profile {prof})'
+load_policy = partial(worksheet.load_policy, section='converters', defaults=DEFAULTS, derating={
+    'inductor_current': 'inductor_current', 'cap_voltage': 'capacitor_ceramic_voltage', 'tj_max_c': 'tj_max_c', 'semiconductor_voltage': 'semiconductor_voltage'})
+KEYS = {
+    '': 'name topology mode vin vin_transient vout iout_max iout_min iout_pulse fsw efficiency',
+    'spec': 'ripple_pp load_step load_step_dv',
+    'source': 'i_max',
+    'controller': 'ton_min dmax skips_cycles ilim_peak_max ilim_peak_min ilim_valley_max cout_min cout_max',
+    'inductor': 'l tol isat isat_hot irms_rated',
+    'transformer': 'lp tol ns_np isat_hot irms_rated l_leak c_switch_node',
+    'switch': 'vds vds_corner v_spike v_clamp',
+    'rectifier': 'vf stack ring vrrm vrrm_corner',
+    'cin': 'n c type retention v_rated esr irms_rated',
+    'cout': 'n c type retention v_rated esr irms_rated',
+    'input': 'hot_plug_checked',
+    'loop': 'fc phase_margin_deg gain_margin_db',
+    'losses': 'rds_ctrl_hot rds_sync_hot t_rise_fall t_fall qg v_drive v_body t_dead iq dcr_hot theta_ja ambient_max',
+}
 
 
 def assumed(d, s, eff_default):
-    """Efficiency and inductor tolerance: conservative defaults, shown as rows so they are not silent."""
+    """Efficiency and inductor tolerance: conservative defaults, shown as UNVERIFIED rows."""
     if 'efficiency' in d:
         eff = float(d['efficiency'])
     else:
         eff = eff_default
-        s.row('efficiency (assumed)', eff, '', note='not given: replace with the [losses] result or the datasheet curve')
+        s.assume('efficiency', eff, '', 'efficiency, from the [losses] result or the datasheet curve')
     L = float(d['inductor']['l'])
     tol = d['inductor'].get('tol')
     if tol is None:
         tol = 0.2
-        s.row('inductor tolerance (assumed)', tol, '', note='not given: take it from the inductor datasheet')
+        s.assume('inductor tolerance', tol, '', 'inductor.tol, from the inductor datasheet')
     return eff, L, L * (1 - float(tol))
 
 
@@ -91,7 +78,7 @@ def caps_effective(caps, v_dc, s, label):
             complete = False
         else:
             total += n * C * (1.0 if ret is None else float(ret))
-        if 'v_rated' in c:
+        if s.need(f'{label} {c.get("name", "")} voltage use', c, ['v_rated']):
             frac = v_dc / float(c['v_rated'])
             s.row(f'{label} {c.get("name", "")} voltage use', round(frac, 3), 'x rating',
                   f'<= {P["cap_voltage"]}', frac <= P['cap_voltage'] + 1e-12, f'{v_dc:g} V on {c["v_rated"]} V')
@@ -99,8 +86,12 @@ def caps_effective(caps, v_dc, s, label):
 
 
 def esr_parallel(caps):
-    g = sum(int(c.get('n', 1)) / float(c['esr']) for c in caps if c.get('esr'))
-    return 1 / g if g else 0.0
+    """(ESR of all of them in parallel, names of those that give none)."""
+    lacks = [c.get('name', '?') for c in caps if 'esr' not in c]
+    known = [(int(c.get('n', 1)), float(c['esr'])) for c in caps if 'esr' in c]
+    if not known or any(r == 0 for _, r in known):
+        return 0.0, lacks
+    return 1 / sum(n / r for n, r in known), lacks
 
 
 def cin_rows(d, s, vin_max, irms, dv_num):
@@ -113,12 +104,12 @@ def cin_rows(d, s, vin_max, irms, dv_num):
     if rating:
         s.row('Cin RMS current', round(irms, 3), 'A', f'<= {rating:g} A rated', irms <= rating)
     else:
-        s.row('Cin RMS current', round(irms, 3), 'A', note="compare with the capacitors' ripple rating")
+        s.row('Cin RMS current', round(irms, 3), 'A', "the capacitors' ripple rating", None, 'needs cin.irms_rated')
     cin_eff = caps_effective(cin, vin_max, s, 'Cin')
     if cin_eff:
         s.row('input ripple (capacitive)', round(dv_num / cin_eff * 1e3, 1), 'mV pp',
               note=f'Cin effective {cin_eff * 1e6:.2f} uF at {vin_max:g} V')
-    if not d.get('input', {}).get('hot_plug_checked'):
+    if not sourced(d.get('input', {}), 'hot_plug_checked'):
         s.missing('input hot-plug ringing', 'input.hot_plug_checked = "<how>" (ceramic Cin on a cable rings toward '
                   '2 x Vin: damping bulk or TVS vs Vin abs max)')
 
@@ -146,8 +137,8 @@ def buck(d, s):
     # input capacitor RMS: worst duty in the range, maximum at D = 0.5
     dw = 0.5 if dmin <= 0.5 <= dmax else (dmin if abs(dmin - 0.5) < abs(dmax - 0.5) else dmax)
     cin_rows(d, s, vin_max, io * math.sqrt(dw * (1 - dw)), io * dw * (1 - dw) / fsw)
-    output_rows(d, s, vout, di_max / (8 * fsw), di_max)
-    loop_rows(d, s, L, fsw, rhpz=None)
+    ceff = output_rows(d, s, vout, di_max / (8 * fsw), di_max)
+    loop_rows(d, s, L, ceff, fsw, rhpz=None)
     loss_rows(d, s, 'buck', vin_max, vout, io, irms, dmin, fsw)
 
 
@@ -179,10 +170,10 @@ def boost(d, s):
     cin_rows(d, s, vin_max, di_max / math.sqrt(12), di_max / (8 * fsw))
     icout = io * math.sqrt(dmax / (1 - dmax))
     s.row('Cout RMS current', round(icout, 3), 'A', note='at Vin min')
-    output_rows(d, s, vout, io_pk * dmax / fsw, ipk)
+    ceff = output_rows(d, s, vout, io_pk * dmax / fsw, ipk)
     rhpz = vout * (1 - dmax) ** 2 / (2 * math.pi * L * io_pk)
     s.row('RHP zero at Vin min, Iout max', round(rhpz / 1e3, 2), 'kHz')
-    loop_rows(d, s, L, fsw, rhpz=rhpz)
+    loop_rows(d, s, L, ceff, fsw, rhpz=rhpz)
     loss_rows(d, s, 'boost', vin_min, vout, iin, irms, dmax, fsw)
 
 
@@ -206,6 +197,9 @@ def flyback(d, s):
     eff, L, Lmin = assumed(d, s, 0.8)
     Lmax = 2 * L - Lmin
     n, vf, stack = float(tr['ns_np']), float(rect.get('vf', 0.7)), int(rect.get('stack', 1))
+    for key, value, what in (('vf', 0.7, 'V'), ('ring', 1.2, 'x')):
+        if key not in rect:
+            s.assume(f'rectifier.{key}', value, what, f'rectifier.{key}, ' + ('from the datasheet' if key == 'vf' else 'from a simulation or a measurement'))
     p_in = vout * io / eff
     vr = (vout + stack * vf) / n                                           # output reflected to the primary
     s.row('reflected output voltage', round(vr, 1), 'V')
@@ -244,6 +238,8 @@ def flyback(d, s):
     s.row('peak primary current', round(ipk, 3), 'A')
     if 'ilim_peak_min' in ctl:
         s.row('current limit above the peak it must allow', float(ctl['ilim_peak_min']), 'A', f'>= {ipk:.2f} A', float(ctl['ilim_peak_min']) >= ipk, 'below it full power is not reached at Vin min')
+    else:
+        s.missing('current limit above the peak it must allow', f'controller.ilim_peak_min (peak here is {ipk:.2f} A)')
     inductor_rows(d, s, ipk, irms, di)
     for r in s.rows:
         r['note'] = r['note'].replace('inductor.', 'transformer.')
@@ -252,7 +248,7 @@ def flyback(d, s):
         t = float(ctl['ton_min'])
         s.row('on-time at Vin max, full load', round(ton * 1e9, 1), 'ns', f'>= {P["ton_min_margin"]} x {t * 1e9:g} ns', ton >= P['ton_min_margin'] * t)
         least = 0.5 * (vin_max * t) ** 2 / Lmin * f_max
-        if ctl.get('skips_cycles'):
+        if sourced(ctl, 'skips_cycles'):
             s.row('power of the shortest pulses, Vin max', round(least, 3), 'W', note=f'below this it skips cycles ({ctl["skips_cycles"]}): check ripple there, and the current into a short')
         elif 'iout_min' in d:
             s.row('power of the shortest pulses, Vin max', round(least, 3), 'W', f'<= {vout * float(d["iout_min"]):g} W least load', least <= vout * float(d['iout_min']),
@@ -281,10 +277,10 @@ def flyback(d, s):
         s.missing('loss ringing in the winding capacitance', 'transformer.c_switch_node = primary capacitance + secondary capacitance x (Ns/Np)^2 + switch Coss; large in a step-up')
     iin = p_in / vin_min
     cin_rows(d, s, vin_max, math.sqrt(max(irms ** 2 - iin ** 2, 0)), iin * (1 - d1) / f)
-    output_rows(d, s, vout, io * (1 - d_off) / f, ipk / n)
-    if s.ceff:
-        s.row('output pole at full load', round(1 / (math.pi * vout / io * s.ceff), 1), 'Hz', note='current mode, discontinuous; it moves down with the load')
-    loop_rows(d, s, None, f, rhpz)
+    ceff = output_rows(d, s, vout, io * (1 - d_off) / f, ipk / n)
+    if ceff:
+        s.row('output pole at full load', round(1 / (math.pi * vout / io * ceff), 1), 'Hz', note='current mode, discontinuous; it moves down with the load')
+    loop_rows(d, s, None, ceff, f, rhpz)
     lo = d.get('losses', {})
     if 'theta_ja' in lo and 'ambient_max' in lo and 'rds_ctrl_hot' in lo and 't_fall' in lo:
         cond, off = irms ** 2 * float(lo['rds_ctrl_hot']), 0.5 * (vin_max + vr) * ipk * float(lo['t_fall']) * f_max
@@ -329,42 +325,44 @@ def inductor_rows(d, s, ipk, irms, di):
 
 
 def output_rows(d, s, vout, dv_cap_num, i_esr):
+    """Ripple and load step. Returns the effective output capacitance, 0 if it is not known."""
     cout = d.get('cout', [])
     ceff = caps_effective(cout, vout, s, 'Cout')
     if not ceff:
         s.missing('output ripple', 'cout with retention at DC bias')
-        return
-    s.ceff = ceff
-    dv = dv_cap_num / ceff + i_esr * esr_parallel(cout)
+        return 0.0
+    esr, no_esr = esr_parallel(cout)
+    dv = dv_cap_num / ceff + i_esr * esr
     spec = d.get('spec', {})
     lim = spec.get('ripple_pp')
     note = f'Cout effective {ceff * 1e6:.1f} uF at {vout:g} V'
+    if no_esr:
+        note += f'; more than this, no cout.esr for {", ".join(no_esr)}'
     if lim:
-        s.row('output ripple', round(dv * 1e3, 2), 'mV pp', f'<= {lim * 1e3:g} mV', dv <= lim, note)
+        s.row('output ripple', round(dv * 1e3, 2), 'mV pp', f'<= {lim * 1e3:g} mV', worksheet.tri(dv <= lim, not no_esr), note)
     else:
-        s.row('output ripple', round(dv * 1e3, 2), 'mV pp', note=note + '; needs spec.ripple_pp')
-        s.rows[-1]['status'] = 'UNVERIFIED'
+        s.row('output ripple', round(dv * 1e3, 2), 'mV pp', 'spec.ripple_pp', None, note + '; needs spec.ripple_pp')
     # load step, first order: dV = dI / (2 pi fc C)
     step, fc = spec.get('load_step'), d.get('loop', {}).get('fc')
     if step and fc:
         dvs = float(step) / (2 * math.pi * float(fc) * ceff)
         lim = spec.get('load_step_dv')
-        s.row('load-step deviation (estimate)', round(dvs * 1e3, 1), 'mV', f'<= {lim * 1e3:g} mV' if lim else None,
+        s.row('load-step deviation (estimate)', round(dvs * 1e3, 1), 'mV', f'<= {lim * 1e3:g} mV' if lim else 'spec.load_step_dv',
               (dvs <= lim) if lim else None, 'first order; confirm by simulation or bench')
     elif step:
         s.missing('load-step deviation', 'loop.fc (planned crossover)')
     else:
         s.missing('load-step deviation', 'spec.load_step and spec.load_step_dv')
+    return ceff
 
 
-def loop_rows(d, s, L, fsw, rhpz):
+def loop_rows(d, s, L, ceff, fsw, rhpz):
     lp = d.get('loop', {})
-    ceff = s.ceff
     if ceff and L:
         f0 = 1 / (2 * math.pi * math.sqrt(L * ceff))
         s.row('LC double pole', round(f0 / 1e3, 2), 'kHz', note='voltage mode: compensation zeros go near here')
-        esr = esr_parallel(d.get('cout', []))
-        if esr:
+        esr, no_esr = esr_parallel(d.get('cout', []))
+        if esr and not no_esr:
             s.row('ESR zero', round(1 / (2 * math.pi * esr * ceff) / 1e3, 2), 'kHz')
     ctl = d.get('controller', {})
     lo, hi = ctl.get('cout_min'), ctl.get('cout_max')
@@ -382,7 +380,7 @@ def loop_rows(d, s, L, fsw, rhpz):
             s.row('crossover vs RHP zero', round(fc / rhpz, 3), 'x fRHPZ', f'<= {P["fc_max_fraction_rhpz"]}',
                   fc / rhpz <= P['fc_max_fraction_rhpz'])
     pm, src = lp.get('phase_margin_deg'), lp.get('margin_source')
-    if pm is None or not src or str(src).lower().startswith(('estimate', 'assum', 'hand', 'scaled')):
+    if pm is None or not sourced(lp, 'margin_source') or str(src).lower().startswith(('hand', 'scaled')):
         s.missing('phase margin at all corners', 'loop.phase_margin_deg (worst corner) and loop.margin_source = '
                   'vendor tool, simulation or Bode measurement file')
     else:
@@ -394,65 +392,59 @@ def loop_rows(d, s, L, fsw, rhpz):
                   float(gm) >= P['gain_margin_min_db'], str(src))
 
 
+LOSSES = ['rds_ctrl_hot', 'rds_sync_hot', 't_rise_fall', 'qg', 'v_drive', 't_dead', 'iq', 'dcr_hot']
+
+
 def loss_rows(d, s, kind, vin, vout, i_sw, irms_l, duty, fsw):
     lo = d.get('losses')
     if not lo:
         s.missing('losses and Tj', 'a [losses] table (rds_ctrl_hot, rds_sync_hot, t_rise_fall, qg, v_drive, '
-                  'dcr_hot, theta_ja, ambient_max)')
+                  't_dead, iq, dcr_hot, theta_ja, ambient_max)')
         return
+    lacks = [k for k in LOSSES if k not in lo]
+    if lacks:       # what is known is still a lower bound: it can fail, but not pass
+        s.missing('all losses', 'losses.' + ', '.join(lacks) + ' (0 only where there is none, e.g. qg = 0 when the gate loss is in iq)')
     # control switch conducts for D, synchronous switch for 1 - D (both topologies)
     p_hs = i_sw ** 2 * float(lo.get('rds_ctrl_hot', 0)) * duty
     p_ls = i_sw ** 2 * float(lo.get('rds_sync_hot', 0)) * (1 - duty)
     v_sw = vin if kind == 'buck' else vout
     p_sw = 0.5 * v_sw * i_sw * float(lo.get('t_rise_fall', 0)) * fsw
     p_g = 2 * float(lo.get('qg', 0)) * float(lo.get('v_drive', 0)) * fsw
+    if 'v_body' not in lo and lo.get('t_dead'):
+        s.assume('body diode drop', 0.7, 'V', 'losses.v_body, from the datasheet (GaN: several volts)')
     p_dt = float(lo.get('v_body', 0.7)) * i_sw * 2 * float(lo.get('t_dead', 0)) * fsw
     p_q = float(lo.get('iq', 0)) * vin
     p_ic = p_hs + p_ls + p_sw + p_g + p_dt + p_q
     p_dcr = irms_l ** 2 * float(lo.get('dcr_hot', 0))
-    s.row('loss in switches and IC', round(p_ic, 3), 'W',
+    s.row('loss in switches and IC' + (', at least' if lacks else ''), round(p_ic, 3), 'W',
           note=f'cond {p_hs + p_ls:.3f}, sw {p_sw:.3f}, gate {p_g:.3f}, dead {p_dt:.3f}, Iq {p_q:.3f}')
-    s.row('loss in inductor DCR', round(p_dcr, 3), 'W', note='core loss not included: use the vendor tool')
+    if 'dcr_hot' in lo:
+        s.row('loss in inductor DCR', round(p_dcr, 3), 'W', note='core loss not included: use the vendor tool')
     pout = vout * float(d['iout_max'])
-    s.row('efficiency (from these losses)', round(pout / (pout + p_ic + p_dcr), 3), '',
-          note='core loss and capacitor ESR loss not included')
+    if not lacks:
+        s.row('efficiency (from these losses)', round(pout / (pout + p_ic + p_dcr), 3), '',
+              note='core loss and capacitor ESR loss not included')
     if 'theta_ja' in lo and 'ambient_max' in lo:
         tj = float(lo['ambient_max']) + p_ic * float(lo['theta_ja'])
-        s.row('IC junction temperature', round(tj, 1), 'C', f'<= {P["tj_max_c"]} C', tj <= P['tj_max_c'],
-              f'theta_ja {lo["theta_ja"]} C/W: board-specific, check the datasheet test board')
+        s.row('IC junction temperature', round(tj, 1), 'C', f'<= {P["tj_max_c"]} C', worksheet.tri(tj <= P['tj_max_c'], not lacks),
+              f'theta_ja {lo["theta_ja"]} C/W: board-specific, check the datasheet test board' + ('; hotter than this, losses are missing' if lacks else ''))
     else:
         s.missing('IC junction temperature', 'losses.theta_ja and losses.ambient_max')
 
 
-def render(name, s, policy_note):
-    out = [f'# Converter worksheet: {name}', f'Policy: {policy_note}', '',
-           '| Row | Value | Unit | Limit | Status | Note |', '|---|---|---|---|---|---|']
-    for r in s.rows:
-        v = '' if r['value'] is None else r['value']
-        out.append(f"| {r['row']} | {v} | {r['unit']} | {r['limit'] or ''} | {r['status']} | {r['note']} |")
-    c = {k: sum(r['status'] == k for r in s.rows) for k in ('PASS', 'FAIL', 'UNVERIFIED')}
-    out += ['', f"converter_check: {c['FAIL']} FAIL, {c['UNVERIFIED']} UNVERIFIED, {c['PASS']} PASS"]
-    return '\n'.join(out), c
+def check(d):
+    kinds = {'buck': buck, 'boost': boost, 'flyback': flyback}
+    if d['topology'] not in kinds:
+        raise ValueError(f'topology {d["topology"]!r}: use {", ".join(kinds)}')
+    s = Sheet()
+    kinds[d['topology']](d, s)
+    s.sources([(k, d[k]) for k in ('controller', 'inductor', 'transformer', 'switch', 'rectifier', 'losses') if k in d]
+              + [(f'{k} {c.get("name", i)}', c) for k in ('cin', 'cout') for i, c in enumerate(d.get(k, []), 1)])
+    return s
 
 
 def main(argv=None):
-    global P
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('rail')
-    ap.add_argument('--policy')
-    ap.add_argument('--json', action='store_true')
-    a = ap.parse_args(argv)
-    try:
-        d = tomllib.loads(Path(a.rail).read_text())
-        P, pnote = load_policy(a.policy)
-        s = Sheet()
-        {'buck': buck, 'boost': boost, 'flyback': flyback}[d['topology']](d, s)
-    except (KeyError, ValueError, tomllib.TOMLDecodeError, FileNotFoundError) as e:
-        print(f'converter_check: bad input: {e!r}', file=sys.stderr)
-        return 2
-    text, c = render(d.get('name', Path(a.rail).stem), s, pnote)
-    print(json.dumps({'rows': s.rows, 'counts': c}, indent=1) if a.json else text)
-    return 1 if c['FAIL'] else (3 if c['UNVERIFIED'] else 0)
+    return worksheet.run('converter_check', 'Converter worksheet', __doc__, KEYS, P, load_policy, check, argv)
 
 
 if __name__ == '__main__':

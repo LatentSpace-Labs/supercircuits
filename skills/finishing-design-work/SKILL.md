@@ -12,8 +12,8 @@ get every one of those back, and where they, not you, decide what happens to the
 BECOMES A REVISION, IS MERGED, DELETED OR ORDERED WITHOUT THEIR WORD.**
 
 ## Steps
-1. **Run it all again**, now, on the saved files: `release_check.py --root . --checks-only`, the netlist
-   check, `sch_tool.py check`, ERC and DRC where the tools exist. Compare with the starting check. A new
+1. **Run it all again**, now, on the saved files: `release_check.py --root . --checks-only` (ledger,
+   worksheets, schematic and board against their tables), the netlist check, ERC and DRC where the tools exist. Compare with the starting check. A new
    failure sends you back to the plan, not on to step 2.
 2. **Collect.** `python3 <plugin>/scripts/plan_tool.py finish` prints what is unfinished, every decision with
    its cost if wrong, findings left as they are, minor points put off, and tasks done on stated evidence.

@@ -7,6 +7,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
 import converter_check as cc  # noqa: E402
+import worksheet  # noqa: E402
 
 FX = HERE / 'fixtures' / 'converters'
 ROOT = HERE.parent.parent
@@ -87,16 +88,16 @@ class Boost(unittest.TestCase):
 
 
 class Template(unittest.TestCase):
-    def test_template_runs_and_only_loop_is_unverified(self):
+    def test_template_runs_and_only_loop_and_sources_are_unverified(self):
         code, rows, counts = run(ROOT / 'templates' / 'converter.toml', '--policy', str(POLICY))
         self.assertEqual(counts['FAIL'], 0)
-        self.assertEqual([k for k, r in rows.items() if r['status'] == 'UNVERIFIED'], ['phase margin at all corners'])
+        self.assertEqual([k for k, r in rows.items() if r['status'] == 'UNVERIFIED'], ['phase margin at all corners', 'sources'])
         self.assertEqual(code, 3)
 
 
 class Corners(unittest.TestCase):
     def test_partial_retention_gives_no_effective_c(self):
-        s = cc.Sheet()
+        s = worksheet.Sheet()
         caps = [{'name': 'a', 'c': 10e-6, 'retention': 0.5}, {'name': 'b', 'c': 100e-9}]
         self.assertEqual(cc.caps_effective(caps, 12, s, 'Cin'), 0.0)
 

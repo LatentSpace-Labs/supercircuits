@@ -14,11 +14,13 @@ source. A row that would pass on an unsourced or placeholder value is UNVERIFIED
 Exit code: 0 all PASS, 1 any FAIL, 2 bad input, 3 only UNVERIFIED rows left.
 Python 3.11+, standard library only.
 """
-import argparse, json, sys, tomllib
+import sys
+from functools import partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from converter_check import Sheet, render  # noqa: E402
+import worksheet  # noqa: E402
+from worksheet import Sheet, sourced  # noqa: E402
 
 C = 299792458.0
 DEFAULTS = {  # also in templates/policy.toml [interfaces]
@@ -30,19 +32,13 @@ DEFAULTS = {  # also in templates/policy.toml [interfaces]
     'contact_current': 0.8,       # current <= this x the contact rating at temperature and pin count
 }
 P = dict(DEFAULTS)
-PLACEHOLDER = ('placeholder', 'tbd', 'memory', 'from memory', 'typical', 'assumed')
-
-
-def sourced(x, key='source'):
-    src = str(x.get(key, '')).strip().lower()
-    return bool(src) and not src.startswith(PLACEHOLDER)
-
-
-def unverify(s, first, why):
-    for r in s.rows[first:]:
-        if r['status'] == 'PASS':
-            r['status'] = 'UNVERIFIED'
-            r['note'] = (r['note'] + '; ' if r['note'] else '') + why
+load_policy = partial(worksheet.load_policy, section='interfaces', defaults=DEFAULTS)
+KEYS = {
+    '': 'name',
+    'bus': 'name kind terminations unit_loads bias_ohm v_bias_min rate length stub stub_max',
+    'sync_link': 'name f_clk length vf t_master_out t_slave_out t_master_setup t_buffers f_max_slave',
+    'contact': 'name current contacts rating_at_temp sharing_allowed',
+}
 
 
 def par(*rs):
@@ -50,20 +46,14 @@ def par(*rs):
     return 1 / sum(1 / r for r in rs) if rs else float('inf')
 
 
-def load_policy(path):
-    p = dict(DEFAULTS)
-    if not path:
-        return p, 'defaults (no policy file)'
-    data = tomllib.loads(Path(path).read_text())
-    p.update({k: v for k, v in data.get('interfaces', {}).items() if k in DEFAULTS})
-    return p, f'{path}'
-
-
 def bus_rows(d, s):
     for b in d.get('bus', []):
         n, kind = b['name'], b['kind'].lower()
         first = len(s.rows)
         terms = b.get('terminations', [])
+        if not terms:
+            s.missing(f'{n}: termination', 'terminations = [ohm, ohm]: every termination on the bus, ours and others\'')
+            continue
         rt = par(*terms)
         if kind == 'can':
             lo, hi = P['can_term_ohm']
@@ -76,11 +66,13 @@ def bus_rows(d, s):
             load = par(rab, 2 * float(rb)) if rb else rab
             s.row(f'{n}: driver load', round(load, 1), 'ohm', f'>= {P["rs485_min_load_ohm"]} ohm', load >= P['rs485_min_load_ohm'],
                   f'{len(terms)} terminations, {b.get("unit_loads", 0)} unit loads (12 kohm per UL), bias {rb or "none"}')
+            if 'unit_loads' not in b:
+                s.unverify(first, 'unit_loads not given: the receivers are not in this load')
             if rb:
                 v = float(b['v_bias_min']) * rab / (rab + 2 * float(rb))
                 s.row(f'{n}: idle differential with bias', round(v * 1e3, 1), 'mV', f'>= {P["rs485_failsafe_v"] * 1e3:g} mV',
                       v >= P['rs485_failsafe_v'], 'bus idle, all drivers off, both ends terminated; one node biases the bus')
-            if 'rate' in b and 'length' in b:
+            if s.need(f'{n}: rate x length', b, ['rate', 'length']):
                 rl = float(b['rate']) * float(b['length'])
                 s.row(f'{n}: rate x length', f'{rl:.3g}', 'bps m', f'<= {P["rs485_rate_length"]:.3g}', rl <= P['rs485_rate_length'],
                       'guideline for 24 AWG twisted pair; cable attenuation and rise-time data override it')
@@ -89,9 +81,9 @@ def bus_rows(d, s):
             s.row(f'{n}: longest stub', float(b['stub']), 'm', f'<= {b["stub_max"]} m', float(b['stub']) <= float(b['stub_max']),
                   'stub limit for this bit rate from the physical-layer standard or transceiver data')
             if not sourced(b, 'stub_max_source'):
-                unverify(s, first_s, 'stub_max_source not given')
+                s.unverify(first_s, 'stub_max_source not given')
         if not sourced(b, 'transceiver_source'):
-            unverify(s, first, 'transceiver_source (unit load, drive, fail-safe from the datasheet) not given')
+            s.unverify(first, 'transceiver_source (unit load, drive, fail-safe from the datasheet) not given')
 
 
 def sync_rows(d, s):
@@ -99,6 +91,8 @@ def sync_rows(d, s):
         n = k['name']
         first = len(s.rows)
         half = 0.5 / float(k['f_clk'])
+        if 'vf' not in k:
+            s.assume(f'{n}: velocity factor', 0.66, '', 'vf from the cable datasheet')
         tcable = float(k['length']) / (float(k.get('vf', 0.66)) * C)
         need = float(k['t_master_out']) + 2 * tcable + float(k['t_slave_out']) + float(k['t_master_setup']) + float(k.get('t_buffers', 0))
         left = half - need
@@ -109,7 +103,7 @@ def sync_rows(d, s):
             s.row(f'{n}: clock vs slave maximum', float(k['f_clk']) / 1e6, 'MHz', f'<= {float(k["f_max_slave"]) / 1e6:g} MHz',
                   float(k['f_clk']) <= float(k['f_max_slave']))
         if not sourced(k, 'master_source') or not sourced(k, 'slave_source'):
-            unverify(s, first, 'master_source and slave_source (timing tables) needed')
+            s.unverify(first, 'master_source and slave_source (timing tables) needed')
 
 
 def contact_rows(d, s):
@@ -125,32 +119,21 @@ def contact_rows(d, s):
             s.row(f'{n}: one contact carrying all current', float(c['current']), 'A', f'<= {lim:g} A',
                   float(c['current']) <= lim, 'set sharing_allowed only with the maker\'s statement')
         if not sourced(c, 'rating_source'):
-            unverify(s, first, 'rating_source (derating curve, MPN, revision) not given')
+            s.unverify(first, 'rating_source (derating curve, MPN, revision) not given')
+
+
+def check(d):
+    s = Sheet()
+    bus_rows(d, s)
+    sync_rows(d, s)
+    contact_rows(d, s)
+    if not s.rows:
+        raise ValueError('no [[bus]], [[sync_link]] or [[contact]] entries')
+    return s
 
 
 def main(argv=None):
-    global P
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('file')
-    ap.add_argument('--policy')
-    ap.add_argument('--json', action='store_true')
-    a = ap.parse_args(argv)
-    try:
-        d = tomllib.loads(Path(a.file).read_text())
-        P, pnote = load_policy(a.policy)
-        s = Sheet()
-        bus_rows(d, s)
-        sync_rows(d, s)
-        contact_rows(d, s)
-        if not s.rows:
-            raise ValueError('no [[bus]], [[sync_link]] or [[contact]] entries')
-    except (KeyError, ValueError, ZeroDivisionError, tomllib.TOMLDecodeError, FileNotFoundError) as e:
-        print(f'interface_check: bad input: {e!r}', file=sys.stderr)
-        return 2
-    text, c = render(d.get('name', Path(a.file).stem), s, pnote)
-    text = text.replace('# Converter worksheet:', '# Interface worksheet:').replace('converter_check:', 'interface_check:')
-    print(json.dumps({'rows': s.rows, 'counts': c}, indent=1) if a.json else text)
-    return 1 if c['FAIL'] else (3 if c['UNVERIFIED'] else 0)
+    return worksheet.run('interface_check', 'Interface worksheet', __doc__, KEYS, P, load_policy, check, argv)
 
 
 if __name__ == '__main__':

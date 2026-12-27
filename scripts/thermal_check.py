@@ -24,11 +24,13 @@ evidence = "simulation: ..." or "measured: ..." with the temperature in t_found.
 Exit code: 0 all PASS, 1 any FAIL, 2 bad input, 3 only UNVERIFIED rows left.
 Python 3.11+, standard library only.
 """
-import argparse, copy, json, math, re, sys, tomllib
+import argparse, copy, math, re, sys, tomllib
+from functools import partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from converter_check import Sheet, render  # noqa: E402
+import worksheet  # noqa: E402
+from worksheet import Sheet, sourced, tri  # noqa: E402
 
 DEFAULTS = {  # also in templates/policy.toml [thermal]; tj_max_c comes from the derating profile
     'tj_max_c': 115,
@@ -37,26 +39,25 @@ DEFAULTS = {  # also in templates/policy.toml [thermal]; tj_max_c comes from the
     'heat_missing': 0.05,         # part powers add up to the heat in the box within this fraction
 }
 P = dict(DEFAULTS)
-PLACEHOLDER = ('placeholder', 'tbd', 'memory', 'from memory', 'typical', 'assum', 'estimate', 'guess', 'proposed')
+load_policy = partial(worksheet.load_policy, section='thermal', defaults=DEFAULTS, derating={'tj_max_c': 'tj_max_c'})
+KEYS = {
+    '': 'name',
+    'ambient': 'max_c altitude_m',
+    'heat': 'in_w leaves_w',
+    'box': 'material finish outside wall mounted covered touch_max_c conductivity h_factor h_inside sun_w_m2 sun_area_m2 sun_absorbed '
+           'evidence t_found',
+    'plate': 'max_c air_c',
+    'sink': 'rth',
+    'board': 'ref size_mm sides h h_factor k_w',
+    'part': 'ref power count path board spot_mm tj_max air_max what not_silicon evidence t_found',
+    'part.rth': 'what k_w',
+    'part.derate': 'full_to_c load pct_per_k max_c',
+    'part.life': 'hours at_c need_hours ripple_rise_k',
+    'part.pulse': 'power zth',
+}
 EMISSIVITY = {'painted': 0.9, 'powder coat': 0.9, 'anodised': 0.8, 'plastic': 0.9, 'bare aluminium': 0.1, 'bare steel': 0.25}
 CONDUCTIVITY = {'aluminium': 130.0, 'steel': 45.0, 'stainless': 15.0, 'plastic': 0.2}
 SB = 5.67e-8
-
-
-def sourced(x, key='source'):
-    src = str(x.get(key, '')).strip().lower()
-    return bool(src) and not src.startswith(PLACEHOLDER)
-
-
-def load_policy(path):
-    p = dict(DEFAULTS)
-    if not path:
-        return p, 'defaults (no policy file)'
-    data = tomllib.loads(Path(path).read_text())
-    prof = data.get('project', {}).get('derating_profile', 'industrial')
-    p['tj_max_c'] = data.get('derating', {}).get(prof, {}).get('tj_max_c', p['tj_max_c'])
-    p.update({k: v for k, v in data.get('thermal', {}).items() if k in DEFAULTS})
-    return p, f'{path} (profile {prof})'
 
 
 def pressure_ratio(alt):
@@ -218,6 +219,8 @@ def rows(d, s):
     parts = d['part']
     total = sum(heat(p) for p in parts)
     amb = sourced(d['ambient'])
+    if 'altitude_m' not in d['ambient']:
+        s.assume('altitude', 0, 'm', 'ambient.altitude_m: thin air carries less heat away')
     h = d.get('heat')
     if h:
         real = float(h['in_w']) - float(h.get('leaves_w', 0))
@@ -277,10 +280,6 @@ def rows(d, s):
     sense(d, r, s)
     if any(x['status'] == 'FAIL' and x['unit'] == 'C' for x in s.rows) and 'box' in d:
         cure(d, s)
-
-
-def tri(ok, *known):
-    return False if not ok else (True if all(known) else None)
 
 
 def tightest(d, r):
@@ -368,7 +367,6 @@ def change(d, text):
 
 
 def main(argv=None):
-    global P
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('file')
     ap.add_argument('--policy')
@@ -376,19 +374,19 @@ def main(argv=None):
     ap.add_argument('--set', action='append', default=[], metavar='NAME.KEY=VALUE', help='try a value without changing the file')
     a = ap.parse_args(argv)
     try:
-        d = tomllib.loads(Path(a.file).read_text())
-        P, pnote = load_policy(a.policy)
+        d = worksheet.read(a.file, KEYS)
+        limits, pnote = load_policy(a.policy)
+        P.update(limits)
         for text in a.set:
             change(d, text)
+        worksheet.check_keys(d, KEYS)
         s = Sheet()
         rows(d, s)
-    except (KeyError, ValueError, TypeError, IndexError, ZeroDivisionError, tomllib.TOMLDecodeError, FileNotFoundError) as e:
-        print(f'thermal_check: bad input: {e!r}', file=sys.stderr)
-        return 2
-    text, c = render(d.get('name', Path(a.file).stem) + (f' WHAT IF {", ".join(a.set)}' if a.set else ''), s, pnote)
-    text = text.replace('# Converter worksheet:', '# Thermal, hand calculation:').replace('converter_check:', 'thermal_check:')
-    print(json.dumps({'rows': s.rows, 'counts': c}, indent=1) if a.json else text)
-    return 1 if c['FAIL'] else (3 if c['UNVERIFIED'] else 0)
+    except worksheet.BAD_INPUT as e:
+        return worksheet.bad_input('thermal_check', e)
+    text, c = worksheet.render('Thermal, hand calculation', 'thermal_check', d.get('name', Path(a.file).stem) + (f' WHAT IF {", ".join(a.set)}' if a.set else ''), s, pnote)
+    print(worksheet.as_json(s, c) if a.json else text)
+    return worksheet.exit_code(c)
 
 
 if __name__ == '__main__':

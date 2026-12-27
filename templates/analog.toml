@@ -46,3 +46,4 @@ full_scale = 3.3
 bits = 12
 signal_min = 0.165                 # smallest signal that must be resolved
 resolution_req_pct = 1
+source = "PLACEHOLDER: requirement ID for the smallest signal, ADC datasheet revision"

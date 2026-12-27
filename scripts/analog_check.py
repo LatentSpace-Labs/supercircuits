@@ -16,11 +16,13 @@ a drift term marked calibrated is a FAIL.
 Exit code: 0 all PASS, 1 any FAIL, 2 bad input, 3 only UNVERIFIED rows left.
 Python 3.11+, standard library only.
 """
-import argparse, json, math, sys, tomllib
+import math, sys
+from functools import partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from converter_check import Sheet, render  # noqa: E402
+import worksheet  # noqa: E402
+from worksheet import Sheet, sourced  # noqa: E402
 
 DEFAULTS = {  # also in templates/policy.toml [analog]
     'budget_fraction': 0.8,        # worst-case sum <= this x the spec (margin for what was missed)
@@ -28,28 +30,25 @@ DEFAULTS = {  # also in templates/policy.toml [analog]
     'tia_cf_margin': 1.5,          # feedback C >= this x the minimum for 45 deg phase margin
 }
 P = dict(DEFAULTS)
-PLACEHOLDER = ('placeholder', 'tbd', 'memory', 'from memory', 'typical', 'assumed')
-
-
-def sourced(x, key='value'):
-    src = str(x.get(f'{key}_source' if key != 'value' else 'source', '')).strip().lower()
-    return bool(src) and not src.startswith(PLACEHOLDER)
-
-
-def load_policy(path):
-    p = dict(DEFAULTS)
-    if not path:
-        return p, 'defaults (no policy file)'
-    data = tomllib.loads(Path(path).read_text())
-    p.update({k: v for k, v in data.get('analog', {}).items() if k in DEFAULTS})
-    return p, f'{path}'
+load_policy = partial(worksheet.load_policy, section='analog', defaults=DEFAULTS)
+KEYS = {
+    '': 'name',
+    'budget': 'name spec unit',
+    'budget.term': 'name value kind calibrated residual',
+    'sar_drive': 'name bits t_acq r c c_sample v_ref datasheet_recommended',
+    'tia': 'name rf cf c_in gbw bw_req fs',
+    'range': 'name full_scale bits signal_min resolution_req_pct',
+}
 
 
 def budget_rows(d, s):
     for b in d.get('budget', []):
         n, spec, unit = b['name'], float(b['spec']), b.get('unit', '% FS')
         live, guesses = [], []
-        for t in b.get('term', []):
+        if not b.get('term'):
+            s.missing(f'{n}: worst-case sum', '[[budget.term]] entries')
+            continue
+        for t in b['term']:
             kind = t.get('kind', 'static')
             if t.get('calibrated', False):
                 if kind == 'drift':
@@ -58,7 +57,9 @@ def budget_rows(d, s):
                     live.append(float(t['value']))
                 else:
                     s.row(f'{n}: {t["name"]} (calibrated out)', float(t['value']), unit,
-                          note=f'removed by calibration; check the trim range covers it. Residual: {t.get("residual", 0)}')
+                          note=f'removed by calibration; check the trim range covers it. Residual: {t.get("residual", "not given")}')
+                    if 'residual' not in t:
+                        guesses.append(f'{t["name"]} (residual not given)')
                     live.append(float(t.get('residual', 0)))
             else:
                 live.append(float(t['value']))
@@ -69,13 +70,13 @@ def budget_rows(d, s):
         lim = P['budget_fraction'] * spec
         s.row(f'{n}: worst-case sum', round(wc, 4), unit, f'<= {lim:g} {unit} ({P["budget_fraction"]} x spec {spec:g})', wc <= lim,
               f'RSS {rss:.4f}; {len(live)} terms')
-        if (guesses or not sourced(b, 'spec')) and s.rows[-1]['status'] == 'PASS':
+        if (guesses or not sourced(b, 'spec_source')) and s.rows[-1]['status'] == 'PASS':
             s.rows[-1]['status'] = 'UNVERIFIED'
             why = []
-            if not sourced(b, 'spec'):
+            if not sourced(b, 'spec_source'):
                 why.append('spec_source not given')
             if guesses:
-                why.append('unsourced terms: ' + ', '.join(guesses))
+                why.append('terms without a source or a residual: ' + ', '.join(guesses))
             s.rows[-1]['note'] += '; ' + '; '.join(why)
 
 
@@ -96,7 +97,7 @@ def sar_rows(d, s):
         first = len(s.rows)
         ok = have >= need
         note = f'tau = {tau * 1e9:.1f} ns, t_acq = {float(a["t_acq"]) * 1e9:.0f} ns; {what}'
-        if not ok and a.get('datasheet_recommended') and sourced(a, 'adc'):
+        if not ok and a.get('datasheet_recommended') and sourced(a, 'adc_source'):
             ok = None
             note += '; RC is the ADC datasheet recommendation and the model assumes a full reset: confirm by measurement'
         s.row(f'{n}: settling time constants in acquisition', round(have, 2), 'tau', f'>= {need:.2f}', ok, note)
@@ -104,7 +105,7 @@ def sar_rows(d, s):
             ratio = float(a['c']) / float(a['c_sample'])
             s.row(f'{n}: filter C over sampling C', round(ratio, 1), 'x', f'>= {P["sar_cap_ratio"]}', ratio >= P['sar_cap_ratio'],
                   'C0G at the pin, returned to the ADC ground')
-        if not sourced(a, 'adc'):
+        if not sourced(a, 'adc_source'):
             for r in s.rows[first:]:
                 if r['status'] == 'PASS':
                     r['status'] = 'UNVERIFIED'
@@ -128,7 +129,7 @@ def tia_rows(d, s):
             nyq = float(t['fs']) / 2
             s.row(f'{n}: bandwidth vs ADC Nyquist', round(bw / 1e3, 1), 'kHz', f'<= {nyq / 1e3:g} kHz', bw <= nyq,
                   'content above fs/2 aliases; filter lower or sample faster, or state why it cannot occur')
-        if not sourced(t, 'gbw') or not sourced(t, 'c_in'):
+        if not sourced(t, 'gbw_source') or not sourced(t, 'c_in_source'):
             for r in s.rows[first:]:
                 if r['status'] == 'PASS':
                     r['status'] = 'UNVERIFIED'
@@ -141,37 +142,29 @@ def range_rows(d, s):
         lsb = float(r['full_scale']) / 2 ** int(r['bits'])
         codes = float(r['signal_min']) / lsb
         res = 100 / codes if codes else float('inf')
+        first = len(s.rows)
         if 'resolution_req_pct' in r:
             s.row(f'{n}: one LSB at signal minimum', round(res, 3), '% of reading', f'<= {r["resolution_req_pct"]} %',
                   res <= float(r['resolution_req_pct']), f'{codes:.1f} codes at the minimum; consider a second gain range')
         else:
             s.row(f'{n}: one LSB at signal minimum', round(res, 3), '% of reading', note=f'{codes:.1f} codes; no requirement given')
+        if not sourced(r):
+            s.unverify(first, 'source (where the full scale and the smallest signal come from) not given')
+
+
+def check(d):
+    s = Sheet()
+    budget_rows(d, s)
+    sar_rows(d, s)
+    tia_rows(d, s)
+    range_rows(d, s)
+    if not s.rows:
+        raise ValueError('no [[budget]], [[sar_drive]], [[tia]] or [[range]] entries')
+    return s
 
 
 def main(argv=None):
-    global P
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('file')
-    ap.add_argument('--policy')
-    ap.add_argument('--json', action='store_true')
-    a = ap.parse_args(argv)
-    try:
-        d = tomllib.loads(Path(a.file).read_text())
-        P, pnote = load_policy(a.policy)
-        s = Sheet()
-        budget_rows(d, s)
-        sar_rows(d, s)
-        tia_rows(d, s)
-        range_rows(d, s)
-        if not s.rows:
-            raise ValueError('no [[budget]], [[sar_drive]], [[tia]] or [[range]] entries')
-    except (KeyError, ValueError, ZeroDivisionError, tomllib.TOMLDecodeError, FileNotFoundError) as e:
-        print(f'analog_check: bad input: {e!r}', file=sys.stderr)
-        return 2
-    text, c = render(d.get('name', Path(a.file).stem), s, pnote)
-    text = text.replace('# Converter worksheet:', '# Analog worksheet:').replace('converter_check:', 'analog_check:')
-    print(json.dumps({'rows': s.rows, 'counts': c}, indent=1) if a.json else text)
-    return 1 if c['FAIL'] else (3 if c['UNVERIFIED'] else 0)
+    return worksheet.run('analog_check', 'Analog worksheet', __doc__, KEYS, P, load_policy, check, argv)
 
 
 if __name__ == '__main__':

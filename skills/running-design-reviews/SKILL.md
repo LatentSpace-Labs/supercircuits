@@ -45,7 +45,8 @@ has the datasheets open, and is measured by what they find, not by how fast they
    do not skim.
 4. **Findings** are recorded, not fixed silently:
    `ID | severity (Blocker / Major / Minor / Question) | ref or net | evidence (datasheet page,
-   analysis report, screenshot) | proposed fix | owner | status`.
+   analysis report, screenshot) | proposed fix | owner | status`. The status is one word: open, or closed, fixed,
+   resolved, waived, accepted, done. The release check counts anything else, such as "to be fixed", as open.
    Blockers stop the next stage. Fix what has one clear fix that stays inside the spec (as a
    recorded finding), and re-review it. Every finding goes through receiving-design-reviews before
    anything changes. Bring the human the Majors that need a trade-off, all

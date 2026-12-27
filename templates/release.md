@@ -8,11 +8,14 @@ Verdict: <NOT READY | READY ONLY WITH NAMED EXCEPTIONS | READY>
 | Gate | Evidence (fresh, this revision) | Status |
 |------|---------------------------------|--------|
 | Revision | | |
-| Spec | | |
+| Approval | | |
 | Ledger | | |
 | Parts | | |
 | Worksheets and analyses | | |
+| Schematic | | |
+| Board | | |
 | Plan | | |
+| Decisions | | |
 | Reviews | | |
 | Changes | | |
 | Package | | |

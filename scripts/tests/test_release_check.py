@@ -4,6 +4,7 @@ then breaks one line at a time."""
 import io, json, shutil, subprocess, sys, tempfile, unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
@@ -13,7 +14,9 @@ ROOT = HERE.parent.parent
 FX = ROOT / 'evals' / 'fixtures' / 'plan-fan'
 
 PLAN = ('### T1 - Size it\nSpec: R1\nInputs: x\nOutput: y\nVerification: margin >= 20 %\nBlocks: T2\n\n'
-        '### T2 - Release gate\nSpec: all\nInputs: all\nOutput: release\nVerification: all gate lines evidenced\nBlocks: none\n')
+        '### T2 - Release gate\nSpec: all\nInputs: all\nOutput: release\nVerification: all gate lines evidenced\nGate: release\nBlocks: none\n')
+DESIGN = ('# Board\n\nStatus: approved by Jo on 2026-12-20\n\n## Requirements\n| ID | Requirement | Limit |\n|---|---|---|\n'
+          '| REQ-P1 | input | 28 V |\n| REQ-E2 | ambient | 85 C |\n')
 REVIEW = ('# Schematic review\n\n## Findings\n| ID | Severity | Ref / net | Evidence | Proposed fix | Owner | Status |\n'
           '|---|---|---|---|---|---|---|\n| F1 | Major | R5 | 0.3 W in 0402 | 0603 | Jo | closed |\n\n'
           '## Sign-off\n| Role | Name | Date | Decision |\n|---|---|---|---|\n| Lead | Jo | 2026-12-20 | approved |\n')
@@ -30,13 +33,14 @@ class ReleaseCheckTest(unittest.TestCase):
                                    'Q1,1,Example Semi,EXQ6015-T,N-MOSFET 60 V 15 mOhm\n')
         (r / 'design' / 'ledger.toml').write_text('[params.x]\nvalue = 1.0\nsource = "datasheet: EXQ6015 rev B p.1"\n')
         shutil.copy(ROOT / 'templates' / 'policy.toml', r / 'design' / 'policy.toml')
+        (r / 'design' / 'design.md').write_text(DESIGN)
         (r / 'design' / 'plan.md').write_text(PLAN)
         (r / 'design' / 'progress.md').write_text('# Progress\n\n## T1 - done - 2026-12-20\nEvidence: margin 31 %\n')
         (r / 'design' / 'reviews' / 'R1-schematic.md').write_text(REVIEW)
         (r / 'design' / 'CHANGELOG.md').write_text('# Changelog\n\n## Board rev B - 2026-12-20 (released)\n')
         (r / 'design' / 'parts.md').write_text('| Ref | MPN | Datasheet | Lifecycle |\n|---|---|---|---|\n'
                                                '| Q1 | EXQ6015-T | rev B | Active, 2026-12-20 |\n')
-        (r / 'test' / 'test-plan.md').write_text('# Test plan\n')
+        (r / 'test' / 'test-plan.md').write_text('# Test plan\n| REQ-P1 | bench |\n| REQ-E2 | chamber |\n')
         for n in ('board.gtl', 'board.drl', 'bom-revB.csv', 'board-pos.csv'):
             (r / 'fab' / n).write_text(n)
 
@@ -58,12 +62,13 @@ class ReleaseCheckTest(unittest.TestCase):
         subprocess.run(['git', 'tag', 'revB'], cwd=self.root, check=True)
 
     def test_a_design_that_nobody_approved_is_not_released(self):
-        self.assertNotIn('Approval', self.run_gate()[1])
         for line, want in (('Status: approved by Jo on 2026-12-20', 'PASS'), ('**Status:** approved by Jo on 2026-12-20', 'PASS'),
                            ('Status: draft, revision A, not yet approved', 'FAIL'), ('Status: draft, not yet approved; approach B picked by the agent on 2026-12-20', 'FAIL'),
                            ('Status: draft, revision A, not yet approved | approved by <name> on <date>', 'FAIL'), ('No line', 'FAIL')):
             (self.root / 'design' / 'design.md').write_text(f'# Board\n\n{line}\n')
             self.assertEqual(self.run_gate()[1]['Approval']['status'], want, line)
+        (self.root / 'design' / 'design.md').unlink()
+        self.assertEqual(self.run_gate()[1]['Approval']['status'], 'UNVERIFIED')
 
     def test_checks_only_runs_just_the_calculations(self):
         def run():
@@ -78,15 +83,16 @@ class ReleaseCheckTest(unittest.TestCase):
         (self.root / 'design' / 'ledger.toml').unlink()
         code, out = run()
         self.assertEqual(code, 0)
-        self.assertIn('no ledger or worksheets yet', out)
+        self.assertIn('nothing to check yet', out)
 
     def test_complete_project_without_worksheets_needs_only_named_exceptions(self):
         self.git_commit()
         code, rows, c = self.run_gate()
         self.assertEqual(rows['Revision']['value'], 'revB')
-        for k in ('Revision', 'Ledger', 'Plan', 'Review design/reviews/R1-schematic.md', 'Changes', 'Parts', 'Package', 'Test'):
+        for k in ('Revision', 'Approval', 'Ledger', 'Plan', 'Review design/reviews/R1-schematic.md', 'Changes', 'Parts', 'Package', 'Test'):
             self.assertEqual(rows[k]['status'], 'PASS', (k, rows[k]))
-        self.assertEqual(rows['Worksheets']['status'], 'UNVERIFIED')   # none found: a person confirms none apply
+        for k in ('Worksheets', 'Schematic', 'Board'):                  # none found: a person confirms that none apply
+            self.assertEqual(rows[k]['status'], 'UNVERIFIED', k)
         self.assertEqual((code, c['FAIL']), (3, 0))
 
     def test_git_no_tag_is_unverified_and_dirty_tree_fails(self):
@@ -168,6 +174,89 @@ class ReleaseCheckTest(unittest.TestCase):
         self.assertEqual(self.run_gate()[1]['Review design/reviews/R1-schematic.md']['status'], 'FAIL')
         p.write_text(REVIEW.split('## Sign-off')[0])
         self.assertEqual(self.run_gate()[1]['Review design/reviews/R1-schematic.md']['status'], 'UNVERIFIED')
+
+    def review(self, status, severity='Major'):
+        p = self.root / 'design' / 'reviews' / 'R1-schematic.md'
+        p.write_text(REVIEW.replace('| closed |', f'| {status} |').replace('| Major |', f'| {severity} |'))
+        return self.run_gate()[1]['Review design/reviews/R1-schematic.md']
+
+    def test_only_an_exact_status_closes_a_finding(self):
+        """ "not fixed" used to count as closed, because it holds the word."""
+        for status in ('not fixed', 'to be fixed', 'fixed in the next revision', 'closed when R5 arrives', 'unresolved', 'done?', ''):
+            r = self.review(status)
+            self.assertEqual(r['status'], 'FAIL', status)
+            self.assertIn('F1 Major', r['note'])
+        for status in ('closed', 'Fixed', '**closed**', 'closed 2026-12-20', 'waived by Jo', 'accepted by Jo Doe on 2026-12-20'):
+            self.assertEqual(self.review(status)['status'], 'PASS', status)
+
+    def test_a_severity_that_is_not_minor_holds_the_release(self):
+        self.assertEqual(self.review('open', 'Important')['status'], 'FAIL')
+        self.assertEqual(self.review('open', 'Minor')['status'], 'PASS')
+
+    def test_a_review_without_the_tables_is_not_a_pass(self):
+        p = self.root / 'design' / 'reviews' / 'R1-schematic.md'
+        name = 'Review design/reviews/R1-schematic.md'
+        p.write_text('# Review\n\nLooks good.\n\n' + REVIEW[REVIEW.index('## Sign-off'):])
+        self.assertEqual(self.run_gate()[1][name]['status'], 'UNVERIFIED')
+        p.write_text(REVIEW.replace(' Status |', ' State |'))
+        self.assertEqual(self.run_gate()[1][name]['status'], 'FAIL')
+        for said in ('not approved', 'rejected'):
+            p.write_text(REVIEW.replace('| approved |', f'| {said} |'))
+            self.assertEqual(self.run_gate()[1][name]['status'], 'UNVERIFIED', said)
+
+    def test_only_the_marked_task_may_be_open(self):
+        """A task was once taken for the release because its title held the word."""
+        plan = self.root / 'design' / 'plan.md'
+        coil = '### T3 - Size the brake-release coil driver\nSpec: R1\nInputs: x\nOutput: y\nVerification: margin >= 20 %\nBlocks: T2\n'
+        plan.write_text(PLAN + '\n' + coil)
+        r = self.run_gate()[1]['Plan']
+        self.assertEqual(r['status'], 'FAIL')
+        self.assertIn('T3 Size the brake-release coil driver', r['note'])
+        plan.write_text(PLAN.replace('Gate: release\n', ''))
+        r = self.run_gate()[1]['Plan']
+        self.assertEqual(r['status'], 'FAIL')
+        self.assertIn('Gate: release', r['note'])
+        plan.write_text('# Plan\n')
+        self.assertEqual(self.run_gate()[1]['Plan']['status'], 'UNVERIFIED')
+
+    def test_the_test_plan_names_every_requirement(self):
+        (self.root / 'test' / 'test-plan.md').write_text('x REQ-P1\n')
+        r = self.run_gate()[1]['Test']
+        self.assertEqual((r['status'], r['value']), ('UNVERIFIED', '1 of 2 IDs'))
+        self.assertIn('REQ-E2', r['note'])
+
+    def test_a_worksheet_that_no_checker_reads_is_shown(self):
+        (self.root / 'design' / 'convertors').mkdir()
+        shutil.copy(ROOT / 'templates' / 'converter.toml', self.root / 'design' / 'convertors' / '3v3.toml')
+        self.assertEqual(self.run_gate()[1]['Worksheet design/convertors/3v3.toml']['status'], 'UNVERIFIED')
+
+    def test_the_schematic_is_compared_with_its_table(self):
+        (self.root / 'hw').mkdir()
+        (self.root / 'design' / 'connections.toml').write_text('nonsense = 1\n')
+        self.assertEqual(self.run_gate()[1]['Schematic']['status'], 'UNVERIFIED')         # no netlist
+        (self.root / 'hw' / 'x.net').write_text('(export (version "E") (components) (nets))')
+        self.assertEqual(self.run_gate()[1]['Schematic']['status'], 'FAIL')
+        shutil.copy(FX.parent / 'relay-node' / 'design' / 'connections.toml', self.root / 'design' / 'connections.toml')
+        r = self.run_gate()[1]['Schematic']
+        self.assertEqual(r['status'], 'FAIL')                                             # an empty netlist lacks every part
+        self.assertRegex(r['value'], r'[1-9]\d* FAIL')
+
+    def test_the_board_table_is_checked(self):
+        (self.root / 'design' / 'board.toml').write_text('nonsense = 1\n')
+        r = self.run_gate()[1]['Board']
+        self.assertEqual((r['status'], r['value']), ('FAIL', 'check did not run'))
+
+    def test_a_missing_kicad_is_not_a_fault_of_the_board(self):
+        for said, want in (('pcb_tool: kicad-cli not found: install KiCad 8 or newer', 'UNVERIFIED'), ('pcb_tool: design/board.toml: no [board]', 'FAIL')):
+            (self.root / 'design' / 'board.toml').write_text('')
+            s = rc.Sheet()
+            with mock.patch.object(rc, 'run', return_value=(2, said)):
+                rc.gate_board(self.root, s)
+            self.assertEqual(s.rows[0]['status'], want)
+
+    def test_an_empty_parts_list_is_not_a_pass(self):
+        (self.root / 'design' / 'parts.md').write_text('# Parts\n')
+        self.assertEqual(self.run_gate()[1]['Parts']['status'], 'UNVERIFIED')
 
     def test_changelog_needs_this_revision(self):
         self.assertEqual(self.run_gate('--rev', 'C')[1]['Changes']['status'], 'FAIL')

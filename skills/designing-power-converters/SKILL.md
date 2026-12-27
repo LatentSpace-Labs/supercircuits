@@ -45,7 +45,7 @@ changes the most first, each with your recommendation.
    internal vs external compensation, fsw (size vs loss vs EMC band). See `references/buck.md` or
    `references/boost.md`. Each candidate goes through selecting-components.
 3. **Worksheet**: copy `templates/converter.toml` (buck, boost) or `templates/converter-flyback.toml` to `design/converters/<rail>.toml`; values come
-   from the ledger (design-ledger) with sources. Run
+   from the ledger (design-ledger), and every part names its `source`. A value you do not have is left out, never 0. Run
    `python3 <plugin>/scripts/converter_check.py design/converters/<rail>.toml --policy design/policy.toml`
    and paste the summary line. A FAIL is a design change, not a margin to argue.
 4. **Calculations the checker lacks** (EN/UVLO divider, soft-start, snubber, slope compensation):

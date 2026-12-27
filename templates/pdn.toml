@@ -15,6 +15,7 @@ source = "PLACEHOLDER: device datasheet revision, supply tolerance table"
 f_max_source = "PLACEHOLDER: device vendor PDN guide revision"
 
 [vrm]
+source = "PLACEHOLDER: regulator datasheet revision or measured output impedance"
 r = 0.001                          # closed-loop output resistance
 l = 20e-9                          # output inductance above the loop crossover
 

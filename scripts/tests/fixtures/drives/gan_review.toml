@@ -18,7 +18,9 @@ prop_mismatch_max = 0
 rg_on = 0
 rg_off = 0
 l_gate = 12e-9
+l_cs = 0                 # separate source sense pin
 [switching]
 fsw = 1e6
 dv_dt = 20e9
+di_dt = 2e9
 t_edge = 5e-9

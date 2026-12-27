@@ -107,7 +107,7 @@ applies whenever reality and prediction disagree.
 .claude-plugin/        plugin.json, marketplace.json
 hooks/                 SessionStart hook: loads the starter skill in every session (SUPERCIRCUITS_OFF=1 turns it off)
 skills/<name>/         SKILL.md + references/ loaded on demand
-scripts/               ledger_check.py, converter_check.py, gate_drive_check.py, hv_emc_check.py, protection_check.py, analog_check.py, mcu_check.py, interface_check.py, pdn_check.py, operation_check.py, enclosure_check.py, thermal_check.py, fixture_check.py, fixture_run.py, plan_tool.py, design_check.py, release_check.py, rev_tool.py, hwcalc.py, kicad_netlist.py, sch_tool.py, sch_doc.py, pcb_tool.py (with pcb_kicad.py and pcb_copper.py), package_skills.py, doc_check.py, pcb_ledger.py, tests/
+scripts/               worksheet.py (what all worksheet checkers share), ledger_check.py, converter_check.py, gate_drive_check.py, hv_emc_check.py, protection_check.py, analog_check.py, mcu_check.py, interface_check.py, pdn_check.py, operation_check.py, enclosure_check.py, thermal_check.py, fixture_check.py, fixture_run.py, plan_tool.py, design_check.py, release_check.py, rev_tool.py, hwcalc.py, kicad_netlist.py, sch_tool.py, sch_doc.py, pcb_tool.py (with pcb_kicad.py and pcb_copper.py), package_skills.py, doc_check.py, pcb_ledger.py, tests/
 templates/             policy, design, spec, ledger, plan, review, changelog, release, test plan, debug log
 examples/fan-controller/ made-up board: BOM, model, ledger, policy with two planted mismatches
 examples/relay-node/   made-up board: a layout table for pcb_tool.py

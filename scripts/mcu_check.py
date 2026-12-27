@@ -16,39 +16,28 @@ source. A row that would pass on an unsourced or placeholder value is UNVERIFIED
 Exit code: 0 all PASS, 1 any FAIL, 2 bad input, 3 only UNVERIFIED rows left.
 Python 3.11+, standard library only.
 """
-import argparse, json, math, sys, tomllib
+import math, sys
+from functools import partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from converter_check import Sheet, render  # noqa: E402
+import worksheet  # noqa: E402
+from worksheet import Sheet, sourced  # noqa: E402
 
 DEFAULTS = {  # also in templates/policy.toml [mcu]
     'xtal_gain_margin': 5,         # oscillator gm / gm_crit, when the datasheet gives gm
     'watchdog_feed_margin': 1.5,   # shortest timeout >= this x the longest feed interval
 }
 P = dict(DEFAULTS)
-PLACEHOLDER = ('placeholder', 'tbd', 'memory', 'from memory', 'typical', 'assumed')
-
-
-def sourced(x, key='source'):
-    src = str(x.get(key, '')).strip().lower()
-    return bool(src) and not src.startswith(PLACEHOLDER)
-
-
-def unverify(s, first, why):
-    for r in s.rows[first:]:
-        if r['status'] == 'PASS':
-            r['status'] = 'UNVERIFIED'
-            r['note'] = (r['note'] + '; ' if r['note'] else '') + why
-
-
-def load_policy(path):
-    p = dict(DEFAULTS)
-    if not path:
-        return p, 'defaults (no policy file)'
-    data = tomllib.loads(Path(path).read_text())
-    p.update({k: v for k, v in data.get('mcu', {}).items() if k in DEFAULTS})
-    return p, f'{path}'
+load_policy = partial(worksheet.load_policy, section='mcu', defaults=DEFAULTS)
+KEYS = {
+    '': 'name',
+    'crystal': 'name f c_load c_stray c_fitted pullability_ppm_per_pf esr c0 gm_crit_max gm_osc v_pp dl_max',
+    'supervisor': 'name rail_nom rail_tol_pct v_th_nom v_th_tol_pct device_v_min',
+    'watchdog': 'name timeout_nom osc_tol_pct feed_max fault_time_max reset_to_safe',
+    'rail': 'name ramp ramp_min ramp_max t_start t_fall fall',
+    'order': 'first then phase min_gap',
+}
 
 
 def crystal_rows(d, s):
@@ -80,7 +69,7 @@ def crystal_rows(d, s):
             s.row(f'{n}: drive level', round(dl * 1e6, 2), 'uW', f'<= {float(x["dl_max"]) * 1e6:g} uW', dl <= float(x['dl_max']),
                   'from the measured swing at the crystal; add a series R if it is over')
         if not sourced(x, 'xtal_source') or not sourced(x, 'mcu_source'):
-            unverify(s, first, 'xtal_source (crystal datasheet: ESR max, C0 max, CL) and mcu_source (oscillator gm table) needed')
+            s.unverify(first, 'xtal_source (crystal datasheet: ESR max, C0 max, CL) and mcu_source (oscillator gm table) needed')
 
 
 def supervisor_rows(d, s):
@@ -95,7 +84,7 @@ def supervisor_rows(d, s):
         s.row(f'{n}: lowest trip vs device minimum', round(th_min, 3), 'V', f'>= {v["device_v_min"]} V',
               th_min >= float(v['device_v_min']), 'otherwise the device runs below its rated supply before reset')
         if not sourced(v, 'device_source') or not sourced(v, 'supervisor_source'):
-            unverify(s, first, 'device_source (VDD min at the clock used) and supervisor_source needed')
+            s.unverify(first, 'device_source (VDD min at the clock used) and supervisor_source needed')
 
 
 def watchdog_rows(d, s):
@@ -108,12 +97,12 @@ def watchdog_rows(d, s):
         lim = P['watchdog_feed_margin'] * float(w['feed_max'])
         s.row(f'{n}: shortest timeout vs longest feed', round(t_min * 1e3, 2), 'ms', f'>= {lim * 1e3:g} ms ({P["watchdog_feed_margin"]} x feed)',
               t_min >= lim, f'oscillator +/-{w["osc_tol_pct"]} %; longest feed includes flash writes and worst ISR load')
-        if 'fault_time_max' in w:
-            t_out = t_max + float(w.get('reset_to_safe', 0))
+        if s.need(f'{n}: longest time uncontrolled', w, ['fault_time_max', 'reset_to_safe']):
+            t_out = t_max + float(w['reset_to_safe'])
             s.row(f'{n}: longest time uncontrolled', round(t_out * 1e3, 2), 'ms', f'<= {float(w["fault_time_max"]) * 1e3:g} ms',
                   t_out <= float(w['fault_time_max']), 'longest timeout plus reset to safe output state')
         if not sourced(w, 'source'):
-            unverify(s, first, 'source (watchdog oscillator tolerance from the datasheet) not given')
+            s.unverify(first, 'source (watchdog oscillator tolerance from the datasheet) not given')
 
 
 def sequence_rows(d, s):
@@ -126,7 +115,7 @@ def sequence_rows(d, s):
             s.row(f'{r["name"]}: ramp time', round(ramp * 1e3, 3), 'ms', f'{lo * 1e3:g} to {hi * 1e3:g} ms', lo <= ramp <= hi,
                   'monotonic ramp required by most processors and FPGAs')
             if not sourced(r, 'rule_source'):
-                unverify(s, first, 'rule_source (device datasheet power-on section) not given')
+                s.unverify(first, 'rule_source (device datasheet power-on section) not given')
     for o in d.get('order', []):
         a, b = rails[o['first']], rails[o['then']]
         gap = float(o.get('min_gap', 0))
@@ -143,33 +132,22 @@ def sequence_rows(d, s):
             what = f'{b["name"]} starts falling after {a["name"]} is down'
         s.row(f'{o.get("phase", "up")}: {a["name"]} before {b["name"]}', round(have * 1e3, 3), 'ms', f'>= {gap * 1e3:g} ms', have >= gap, what)
         if not sourced(o, 'source'):
-            unverify(s, first, 'source (device datasheet sequencing rule) not given')
+            s.unverify(first, 'source (device datasheet sequencing rule) not given')
+
+
+def check(d):
+    s = Sheet()
+    crystal_rows(d, s)
+    supervisor_rows(d, s)
+    watchdog_rows(d, s)
+    sequence_rows(d, s)
+    if not s.rows:
+        raise ValueError('no [[crystal]], [[supervisor]], [[watchdog]] or [[rail]]/[[order]] entries')
+    return s
 
 
 def main(argv=None):
-    global P
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('file')
-    ap.add_argument('--policy')
-    ap.add_argument('--json', action='store_true')
-    a = ap.parse_args(argv)
-    try:
-        d = tomllib.loads(Path(a.file).read_text())
-        P, pnote = load_policy(a.policy)
-        s = Sheet()
-        crystal_rows(d, s)
-        supervisor_rows(d, s)
-        watchdog_rows(d, s)
-        sequence_rows(d, s)
-        if not s.rows:
-            raise ValueError('no [[crystal]], [[supervisor]], [[watchdog]] or [[rail]]/[[order]] entries')
-    except (KeyError, ValueError, ZeroDivisionError, tomllib.TOMLDecodeError, FileNotFoundError) as e:
-        print(f'mcu_check: bad input: {e!r}', file=sys.stderr)
-        return 2
-    text, c = render(d.get('name', Path(a.file).stem), s, pnote)
-    text = text.replace('# Converter worksheet:', '# MCU worksheet:').replace('converter_check:', 'mcu_check:')
-    print(json.dumps({'rows': s.rows, 'counts': c}, indent=1) if a.json else text)
-    return 1 if c['FAIL'] else (3 if c['UNVERIFIED'] else 0)
+    return worksheet.run('mcu_check', 'MCU worksheet', __doc__, KEYS, P, load_policy, check, argv)
 
 
 if __name__ == '__main__':

@@ -24,11 +24,13 @@ both share the pulse in a real board, so treat results as sizing; the surge test
 Exit code: 0 all PASS, 1 any FAIL, 2 bad input, 3 only UNVERIFIED rows left.
 Python 3.11+, standard library only.
 """
-import argparse, json, sys, tomllib
+import sys
+from functools import partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from converter_check import Sheet, render  # noqa: E402
+import worksheet  # noqa: E402
+from worksheet import Sheet, sourced  # noqa: E402
 
 # Integral of (i/Ipk)^2 dt for the standard current shapes, in seconds.
 #  8/20 (IEC 61000-4-5 form i ~ t^3 exp(-t/tau), tau = 3.911 us): 3.113 tau = 12.17 us
@@ -42,28 +44,18 @@ DEFAULTS = {  # also in templates/policy.toml [protection]
     'esd_a_per_kv': 2.0,          # IEC 61000-4-2 contact current at 30 ns, per kV of test level
 }
 P = dict(DEFAULTS)
-PLACEHOLDER = ('placeholder', 'tbd', 'memory', 'from memory', 'typical', 'assumed')
-
-
-def sourced(x, key):
-    src = str(x.get(f'{key}_source', '')).strip().lower()
-    return bool(src) and not src.startswith(PLACEHOLDER)
-
-
-def unverify_passes(s, first, why):
-    for r in s.rows[first:]:
-        if r['status'] == 'PASS':
-            r['status'] = 'UNVERIFIED'
-            r['note'] = (r['note'] + '; ' if r['note'] else '') + why
-
-
-def load_policy(path):
-    p = dict(DEFAULTS)
-    if not path:
-        return p, 'defaults (no policy file)'
-    data = tomllib.loads(Path(path).read_text())
-    p.update({k: v for k, v in data.get('protection', {}).items() if k in DEFAULTS})
-    return p, f'{path}'
+load_policy = partial(worksheet.load_policy, section='protection', defaults=DEFAULTS)
+KEYS = {
+    '': 'name',
+    'line': 'v_max v_reverse v_held reverse_no_current blocker_vds',
+    'threat': 'name waveform v_oc z_source polarity pulses_per_polarity duration_s clamps',
+    'clamp': 'ref position unidirectional v_rwm v_br_min v_br_max v_c i_c energy_j protects',
+    'clamp.ipp': None,                  # rated peak pulse current, one key per waveform
+    'downstream': 'name v_abs_max',
+    'fuse': 'ref threat i2t_melt',
+    'linear_clamp': 'name threat i_load v_clamp soa_w',
+    'esd': 'name level_kv c_line_pf c_budget_pf i_tlp v_clamp_tlp pin_max_v',
+}
 
 
 def solve(c, t):
@@ -80,12 +72,12 @@ def solve(c, t):
 def line_rows(d, s):
     ln = d.get('line', {})
     for c in d.get('clamp', []):
-        if 'v_max' in ln:
+        if s.need(f'{c["ref"]}: standoff vs line maximum', ln, ['v_max']):
             first = len(s.rows)
             s.row(f'{c["ref"]}: standoff vs line maximum', float(c['v_rwm']), 'V', f'>= {ln["v_max"]} V',
                   float(c['v_rwm']) >= float(ln['v_max']), 'below this the clamp leaks or conducts in normal operation')
-            if not sourced(c, 'rating'):
-                unverify_passes(s, first, f'{c["ref"]} rating_source not given')
+            if not sourced(c, 'rating_source'):
+                s.unverify(first, f'{c["ref"]} rating_source not given')
     if 'v_reverse' in ln:
         before = [c for c in d.get('clamp', []) if c.get('position') == 'before_reverse_block']
         for c in before:
@@ -96,8 +88,8 @@ def line_rows(d, s):
             first = len(s.rows)
             s.row('reverse blocker vs reverse connection', float(ln['blocker_vds']), 'V', f'>= {ln["v_reverse"]} V',
                   float(ln['blocker_vds']) >= float(ln['v_reverse']))
-            if not sourced(ln, 'blocker_vds'):
-                unverify_passes(s, first, 'blocker_vds_source (MPN + datasheet) not given')
+            if not sourced(ln, 'blocker_vds_source'):
+                s.unverify(first, 'blocker_vds_source (MPN + datasheet) not given')
 
 
 def threat_rows(d, s):
@@ -131,16 +123,18 @@ def threat_rows(d, s):
                 lim = P['pulse_current_fraction'] * float(ipp)
                 s.row(f'{tname} -> {ref}: peak current', round(i, 1), 'A', f'<= {lim:g} A ({P["pulse_current_fraction"]} x {ipp} A {wave})',
                       i <= lim, f'Zs {t["z_source"]} ohm, Rd {(float(c["v_c"]) - float(c["v_br_max"])) / float(c["i_c"]):.3f} ohm')
+            if not c.get('protects') and i > 0:
+                s.missing(f'{tname} -> {ref}: clamp voltage at what it protects', f'clamp.protects = ["<name of a [[downstream]] entry>"] ({vc:.1f} V here)')
             for name in c.get('protects', []):
                 x = down[name]
                 lim = P['abs_max_fraction'] * float(x['v_abs_max'])
                 f2 = len(s.rows)
                 s.row(f'{tname} -> {ref} clamp at {name}', round(vc, 1), 'V', f'<= {lim:g} V ({P["abs_max_fraction"]} x abs max {x["v_abs_max"]} V)',
                       vc <= lim, 'linear clamp model; real clamp rises faster above rated Ipp, and trace inductance adds L di/dt')
-                if not sourced(x, 'v_abs_max'):
-                    unverify_passes(s, f2, f'{name} v_abs_max_source not given')
-            if not sourced(c, 'rating'):
-                unverify_passes(s, first, f'{ref} rating_source (MPN + datasheet revision) not given')
+                if not sourced(x, 'v_abs_max_source'):
+                    s.unverify(f2, f'{name} v_abs_max_source not given')
+            if not sourced(c, 'rating_source'):
+                s.unverify(first, f'{ref} rating_source (MPN + datasheet revision) not given')
             for fz in d.get('fuse', []):
                 width = I2T_WIDTH.get(wave) or (float(t['duration_s']) if wave == 'rect' else None)
                 if fz.get('threat') == tname and i > 0 and width:
@@ -149,8 +143,10 @@ def threat_rows(d, s):
                     f3 = len(s.rows)
                     s.row(f'{fz["ref"]}: pulse I2t ({tname})', round(i2t, 3), 'A2s', f'<= {lim:g} A2s ({P["fuse_pulse_fraction"]} x melting)',
                           i2t <= lim, 'summed over the pulses of one polarity; the clamp current also flows through the fuse')
-                    if not sourced(fz, 'i2t_melt'):
-                        unverify_passes(s, f3, f'{fz["ref"]} i2t_melt_source not given')
+                    if wave != 'rect' and 'pulses_per_polarity' not in t:
+                        s.unverify(f3, 'threat.pulses_per_polarity not given: one pulse taken')
+                    if not sourced(fz, 'i2t_melt_source'):
+                        s.unverify(f3, f'{fz["ref"]} i2t_melt_source not given')
         if pol in ('neg', 'both') and 'blocker_vds' in ln:
             before = [clamps[r] for r in t.get('clamps', []) if clamps[r].get('position') == 'before_reverse_block']
             if not before:
@@ -160,37 +156,46 @@ def threat_rows(d, s):
             else:
                 v_seen = min(solve(c, t)[1] for c in before if not c.get('unidirectional', True))
                 why = 'bidirectional clamp ahead sets the negative peak'
+            untold = [c['ref'] for c in before if 'unidirectional' not in c]
+            first = len(s.rows)
             held = float(ln.get('v_held', ln['v_max']))
             if held:
                 why += f'; plus {held:g} V still held by the capacitors behind the blocker'
             s.row(f'{tname} (negative) at reverse blocker', round(v_seen + held, 1), 'V', f'<= {ln["blocker_vds"]} V',
                   v_seen + held <= float(ln['blocker_vds']), why)
-        if not sourced(t, 'level'):
-            unverify_passes(s, first_t, 'threat level_source (standard, edition, clause) not given')
+            if untold:
+                s.unverify(first, f'unidirectional = true or false not given for {", ".join(untold)}')
+            if not sourced(ln, 'blocker_vds_source'):
+                s.unverify(first, 'blocker_vds_source (MPN + datasheet) not given')
+        if not sourced(t, 'level_source'):
+            s.unverify(first_t, 'threat level_source (standard, edition, clause) not given')
 
 
 def linear_rows(d, s):
     threats = {t['name']: t for t in d.get('threat', [])}
     for lc in d.get('linear_clamp', []):
         t = threats[lc['threat']]
+        if not s.need(f'{lc["name"]}: FET power during {t["name"]}', t, ['duration_s']):
+            continue
         first = len(s.rows)
         il = float(lc['i_load'])
         vnode = float(t['v_oc']) - il * float(t['z_source'])
         p = max(0.0, (vnode - float(lc['v_clamp'])) * il)
-        dur = float(t.get('duration_s', 0))
+        dur = float(t['duration_s'])
         s.row(f'{lc["name"]}: FET power during {t["name"]}', round(p, 1), 'W', f'<= {lc["soa_w"]} W (SOA at {dur} s, hot case)',
               p <= float(lc['soa_w']), f'node {vnode:.1f} V clamped to {lc["v_clamp"]} V at {il} A; energy {p * dur:.2f} J')
-        if not sourced(lc, 'soa_w'):
-            unverify_passes(s, first, 'soa_w_source (SOA curve at this pulse width and case temperature) not given')
-        if not sourced(t, 'level'):
-            unverify_passes(s, first, 'threat level_source not given')
+        if not sourced(lc, 'soa_w_source'):
+            s.unverify(first, 'soa_w_source (SOA curve at this pulse width and case temperature) not given')
+        if not sourced(t, 'level_source'):
+            s.unverify(first, 'threat level_source not given')
 
 
 def esd_rows(d, s):
     for e in d.get('esd', []):
         first = len(s.rows)
         n = e['name']
-        if 'c_line_pf' in e and 'c_budget_pf' in e:
+        cap = ['c_line_pf', 'c_budget_pf']
+        if any(k in e for k in cap) and s.need(f'{n}: clamp capacitance', e, cap):
             s.row(f'{n}: clamp capacitance', float(e['c_line_pf']), 'pF', f'<= {e["c_budget_pf"]} pF',
                   float(e['c_line_pf']) <= float(e['c_budget_pf']), 'budget from the interface (eye, edge rate)')
         need = P['esd_a_per_kv'] * float(e['level_kv'])
@@ -201,36 +206,25 @@ def esd_rows(d, s):
             lim = float(e['pin_max_v'])
             s.row(f'{n}: clamp at {e["i_tlp"]} A TLP', float(e['v_clamp_tlp']), 'V', f'<= {lim:g} V at the protected pin',
                   float(e['v_clamp_tlp']) <= lim, 'the protected IC must also survive the residual current; series R helps')
-        if not sourced(e, 'rating'):
-            unverify_passes(s, first, 'rating_source (MPN + datasheet revision) not given')
-        if not sourced(e, 'pin_max_v'):
-            unverify_passes(s, first, 'pin_max_v_source not given')
+        if not sourced(e, 'rating_source'):
+            s.unverify(first, 'rating_source (MPN + datasheet revision) not given')
+        if not sourced(e, 'pin_max_v_source'):
+            s.unverify(first, 'pin_max_v_source not given')
+
+
+def check(d):
+    s = Sheet()
+    line_rows(d, s)
+    threat_rows(d, s)
+    linear_rows(d, s)
+    esd_rows(d, s)
+    if not s.rows:
+        raise ValueError('no [line], [[threat]], [[linear_clamp]] or [[esd]] entries')
+    return s
 
 
 def main(argv=None):
-    global P
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('file')
-    ap.add_argument('--policy')
-    ap.add_argument('--json', action='store_true')
-    a = ap.parse_args(argv)
-    try:
-        d = tomllib.loads(Path(a.file).read_text())
-        P, pnote = load_policy(a.policy)
-        s = Sheet()
-        line_rows(d, s)
-        threat_rows(d, s)
-        linear_rows(d, s)
-        esd_rows(d, s)
-        if not s.rows:
-            raise ValueError('no [line], [[threat]], [[linear_clamp]] or [[esd]] entries')
-    except (KeyError, ValueError, ZeroDivisionError, tomllib.TOMLDecodeError, FileNotFoundError) as e:
-        print(f'protection_check: bad input: {e!r}', file=sys.stderr)
-        return 2
-    text, c = render(d.get('name', Path(a.file).stem), s, pnote)
-    text = text.replace('# Converter worksheet:', '# Protection worksheet:').replace('converter_check:', 'protection_check:')
-    print(json.dumps({'rows': s.rows, 'counts': c}, indent=1) if a.json else text)
-    return 1 if c['FAIL'] else (3 if c['UNVERIFIED'] else 0)
+    return worksheet.run('protection_check', 'Protection worksheet', __doc__, KEYS, P, load_policy, check, argv)
 
 
 if __name__ == '__main__':

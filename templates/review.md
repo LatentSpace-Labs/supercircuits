@@ -11,6 +11,8 @@ Reviewers: <names and roles>
 <paste the stage checklist; mark each item OK + evidence, finding ID, or N/A + why>
 
 ## Findings
+<!-- release_check.py reads this table. Status is one word: open, closed, fixed, resolved, waived, accepted or done ("waived by <name>"
+     and a date are fine). Anything else counts as open; put the detail under Proposed fix. -->
 | ID | Severity | Ref / net | Evidence | Proposed fix | Owner | Status |
 |----|----------|-----------|----------|--------------|-------|--------|
 
@@ -19,5 +21,6 @@ Reviewers: <names and roles>
 |------|--------|-------------|
 
 ## Sign-off
+<!-- Decision: approved, or what is missing. -->
 | Role | Name | Date | Decision |
 |------|------|------|----------|

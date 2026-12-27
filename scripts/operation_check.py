@@ -27,11 +27,13 @@ An entry with open = "question" or a source that is missing or a placeholder nev
 Exit code: 0 all PASS, 1 any FAIL, 2 bad input, 3 only UNVERIFIED rows left.
 Python 3.11+, standard library only.
 """
-import argparse, json, sys, tomllib
+import argparse, sys
+from functools import partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from converter_check import Sheet, render  # noqa: E402
+import worksheet  # noqa: E402
+from worksheet import Sheet, sourced  # noqa: E402
 
 DEFAULTS = {  # also in templates/policy.toml [operation]
     'reaction_fraction': 0.8,      # worst-case reaction <= this x the limit
@@ -39,26 +41,35 @@ DEFAULTS = {  # also in templates/policy.toml [operation]
     'memory_wear': 0.5,            # writes over the product's life <= this x rated endurance
 }
 P = dict(DEFAULTS)
-PLACEHOLDER = ('placeholder', 'tbd', 'memory', 'from memory', 'typical', 'assum', 'estimate', 'guess', 'proposed')
+load_policy = partial(worksheet.load_policy, section='operation', defaults=DEFAULTS)
+KEYS = {
+    '': 'name',
+    'output': 'name hazard safe at_reset open built who',
+    'state': 'name initial final kind shows open built who',
+    'state.outputs': None,              # one key per output
+    'event': 'name by when stop open built who',
+    'on': 'state event guard to action accepted_by open built who',
+    'ignore': 'state event guard open built who',
+    'reaction': 'name limit_ms open built who',
+    'reaction.terms': 'what ms period_ms readings',
+    'constant': 'name value unit open built who',
+    'setting': 'name min max default unit band hard_min hard_max required_min required_max safety stored when_wrong write_every_s writes_per_day '
+               'open built who',
+    'setting.enum': None,
+    'storage': 'records_per_page pages erase_cycles life_years power_loss open built who',
+    'bus': 'protocol baud bits_per_char nodes cycle_ms answer_ms host_gap_ms silence_chars open built who',
+    'poll': 'name kind first count every_ms tx_bytes rx_bytes',
+    'host_loss': 'after_ms action open built who',
+    'register': 'address name access type words scale unit min max setting states meaning when_wrong open built who',
+    'register.enum': None,
+    'register.bits': None,
+    'question': 'about question built who',
+}
 TYPES = {'u8': (0, 255), 'i8': (-128, 127), 'u16': (0, 65535), 'i16': (-32768, 32767),
          'u32': (0, 2**32 - 1), 'i32': (-2**31, 2**31 - 1), 'f32': (-3.4e38, 3.4e38)}
 WORDS = {'u32': 2, 'i32': 2, 'f32': 2}
 BEGIN, END = '<!-- operation:begin -->', '<!-- operation:end -->'
 YEAR_S = 365.25 * 86400
-
-
-def sourced(x, key='source'):
-    src = str(x.get(key, '')).strip().lower()
-    return bool(src) and not src.startswith(PLACEHOLDER)
-
-
-def load_policy(path):
-    p = dict(DEFAULTS)
-    if not path:
-        return p, 'defaults (no policy file)'
-    data = tomllib.loads(Path(path).read_text())
-    p.update({k: v for k, v in data.get('operation', {}).items() if k in DEFAULTS})
-    return p, f'{path}'
 
 
 def many(v):
@@ -345,7 +356,7 @@ def bus_rows(d, s):
     b = d.get('bus')
     if not b:
         return
-    need = [k for k in ('baud', 'bits_per_char', 'nodes', 'cycle_ms', 'answer_ms') if k not in b]
+    need = [k for k in ('baud', 'bits_per_char', 'nodes', 'cycle_ms', 'answer_ms', 'host_gap_ms') if k not in b]
     if need:
         s.missing('bus time', '[bus] ' + ', '.join(need))
         return
@@ -473,7 +484,6 @@ def write(path, text):
 
 
 def main(argv=None):
-    global P
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('file')
     ap.add_argument('--policy')
@@ -481,20 +491,19 @@ def main(argv=None):
     ap.add_argument('--write', metavar='FILE.md', help='also put the tables into this text')
     a = ap.parse_args(argv)
     try:
-        d = tomllib.loads(Path(a.file).read_text())
-        P, pnote = load_policy(a.policy)
+        d = worksheet.read(a.file, KEYS)
+        limits, pnote = load_policy(a.policy)
+        P.update(limits)
         s = check(d)
         if a.write:
             write(a.write, tables(d, a.file))
-    except (KeyError, ValueError, TypeError, ZeroDivisionError, tomllib.TOMLDecodeError, FileNotFoundError) as e:
-        print(f'operation_check: bad input: {e!r}', file=sys.stderr)
-        return 2
-    text, c = render(d.get('name', Path(a.file).stem), s, pnote)
-    text = text.replace('# Converter worksheet:', '# Operation:').replace('converter_check:', 'operation_check:')
-    print(json.dumps({'rows': s.rows, 'counts': c}, indent=1) if a.json else text)
+    except worksheet.BAD_INPUT as e:
+        return worksheet.bad_input('operation_check', e)
+    text, c = worksheet.render('Operation', 'operation_check', d.get('name', Path(a.file).stem), s, pnote)
+    print(worksheet.as_json(s, c) if a.json else text)
     if a.write and not a.json:
         print(f'tables written into {a.write}')
-    return 1 if c['FAIL'] else (3 if c['UNVERIFIED'] else 0)
+    return worksheet.exit_code(c)
 
 
 if __name__ == '__main__':

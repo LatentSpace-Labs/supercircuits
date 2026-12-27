@@ -14,6 +14,7 @@ Checks
   Params    each ledger value vs the number every listed file actually uses (regex extraction).
             Assumptions without retire_by. Params without a source. bom_ref/mpn agreement.
   Stress    applied/rated for each [stress.*] entry vs the derating profile in the policy.
+  Names     a key that no check reads: a misspelled one would otherwise be left out without a word.
 Exit status: 0 = no errors, 1 = errors found, 2 = the inputs could not be read.
 """
 import argparse, ast, csv, json, operator, re, sys
@@ -24,6 +25,9 @@ try:
     import tomllib
 except ModuleNotFoundError:  # Python < 3.11
     sys.exit("ledger_check.py needs Python 3.11+ (tomllib). Install a newer Python or `pip install tomli` and edit the import.")
+
+sys.path.insert(0, str(Path(__file__).parent))
+from worksheet import sourced, unknown_keys  # noqa: E402
 
 # SI prefixes, including RKM-style letters used in values like 4k7, 0R1, 2u2
 SI = {'p': 1e-12, 'n': 1e-9, 'u': 1e-6, 'µ': 1e-6, 'μ': 1e-6, 'm': 1e-3, '': 1.0, 'R': 1.0, 'r': 1.0,
@@ -40,6 +44,13 @@ COLS = {
     'desc': ('Description', 'Comment', 'Desc'),
     'mpn': ('Manufacturer Part Number', 'MPN', 'Mfr Part Number', 'Manufacturer_Part_Number', 'Part Number', 'MFR PN'),
     'dnp': ('DNP', 'Do Not Populate', 'Populate', 'Fitted', 'Exclude from BOM'),
+}
+
+KEYS = {   # see worksheet.unknown_keys
+    'params.*': 'value source tolerance retire_by used_in bom_ref mpn',
+    'params.*.used_in': 'file pattern scale tolerance',
+    'networks.*': 'refs topology param value tolerance',
+    'stress.*': 'ref kind applied rated',
 }
 
 
@@ -228,6 +239,8 @@ def close(a, b, tol):
 
 
 def check_ledger(L, parts, root):
+    for what in unknown_keys(L, KEYS):
+        R.error('ledger', what)
     params = L.get('params', {})
     for name, p in params.items():
         if 'value' not in p:
@@ -236,6 +249,8 @@ def check_ledger(L, parts, root):
             R.error('param', f'{name}: no source (datasheet + page, calc, measurement, extracted, or "assumption")')
         elif str(p['source']).lower().startswith('assumption') and not p.get('retire_by'):
             R.warn('param', f'{name}: assumption with no retire_by (which stage replaces it with a real value?)')
+        elif not sourced(p) and not str(p['source']).lower().startswith('assumption'):
+            R.warn('param', f'{name}: "{p["source"]}" is not a source')
         bom_ref = p.get('bom_ref')
         if bom_ref and bom_ref not in parts:
             R.error('param', f'{name}: bom_ref {bom_ref} not in BOM')
@@ -293,11 +308,15 @@ def check_stress(L, policy, parts):
         ref = s.get('ref')
         if ref and ref not in parts:
             R.error('stress', f'{name}: {ref} not in BOM')
+        if not sourced(s):
+            R.warn('stress', f'{name}: no source for the applied value (analysis report, worksheet or measurement)')
         kind = s.get('kind')
         if kind == 'tj':
-            limit = profile.get('tj_max_c')
-            if limit is not None and s.get('applied', 0) > limit:
-                R.error('stress', f'{name}: Tj {s["applied"]} C exceeds {limit} C ({profile_name})')
+            limit, applied = profile.get('tj_max_c'), s.get('applied')
+            if limit is None or applied is None:
+                R.error('stress', f'{name}: needs ' + ('applied, the junction temperature in C' if applied is None else f'tj_max_c in [derating.{profile_name}]'))
+            elif applied > limit:
+                R.error('stress', f'{name}: Tj {applied} C exceeds {limit} C ({profile_name})')
             continue
         factor = profile.get(kind)
         if factor is None:

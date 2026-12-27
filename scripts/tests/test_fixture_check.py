@@ -8,7 +8,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 import fixture_check as fc  # noqa: E402
 import fixture_run as fr  # noqa: E402
 import release_check as rc  # noqa: E402
-from converter_check import Sheet  # noqa: E402
+from worksheet import Sheet  # noqa: E402
 
 
 def part(ref, x, y, pads, side='F', rot=0, yard=None):
