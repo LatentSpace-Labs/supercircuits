@@ -1,6 +1,6 @@
 """Run: python3 -m unittest discover -s scripts/tests   (from the plugin root)
 The sheets need KiCad; everything else is tested without it."""
-import contextlib, io, os, shutil, sys, tempfile, unittest
+import contextlib, io, os, re, shutil, sys, tempfile, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -102,9 +102,6 @@ Connections: design/connections.toml   Schematic: hw/b.kicad_sch
 {{{{contents}}}}
 A **small** board [REQ-P1].
 
-# Changes in this revision
-First issue.
-
 # Schematic
 {{{{sheets}}}}
 
@@ -125,6 +122,9 @@ None detected by hardware.
 {PLOT}
 # Still to confirm on the bench
 - Start time
+
+# Changes in this revision
+First issue.
 
 # Parts list
 {{{{bom}}}}
@@ -158,7 +158,21 @@ class DocTest(unittest.TestCase):
     def test_a_complete_document_passes(self):
         code, out = self.run_('check')
         self.assertEqual(code, 0, out)
-        self.assertIn('0 FAIL, 2 sheets, 3 drawings', out)
+        self.assertIn('0 FAIL, 2 sheets with 2 figures, 3 drawings', out)
+        self.assertNotIn('LOOK', out.replace('LOOK  parts list', ''))
+
+    def test_the_schematic_comes_first(self):
+        self.src.write_text(SOURCE.replace('# Schematic\n', '# Results\nNone yet.\n\n# Schematic\n'))
+        code, out = self.run_('check')
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, 'LOOK .*before the schematic: Results')
+
+    def test_figures_of_one_sheet_are_sized_to_share_a_page(self):
+        fig = '<p>What it does.</p><svg class="sheet" xmlns="x" viewBox="1.00 2.00 200.00 100.00" style="width:100%; max-height:80mm"><g/></svg>' + '<li>note</li>' * 6
+        high = [int(re.search(r'max-height:(\d+)mm', f)[1]) for f in sd.fit([fig, fig])]
+        self.assertTrue(all(56 <= h < 80 for h in high), high)
+        self.assertEqual(sd.fit([fig]), [fig])
+        self.assertEqual(sd.fit([fig] * 4), [fig] * 4)            # too much for a page: left alone
 
     def test_each_gap_is_named(self):
         for old, new, want in (
@@ -253,6 +267,18 @@ class DocTest(unittest.TestCase):
         self.assertEqual(page.count('class="sheet"'), 2)
         self.assertNotIn('not drawn', page)
         self.assertIn('U1 starts when EN is high.', page)
+
+    @unittest.skipUnless(shutil.which('kicad-cli'), 'kicad-cli not installed')
+    def test_two_figures_of_one_sheet_are_cut_apart(self):
+        table = self.d / 'design/connections.toml'
+        table.write_text(CONNECTIONS.replace('[blocks."Input"]\n', '[blocks."Input"]\nsheet = "All"\n').replace('[blocks."Supply"]\n', '[blocks."Supply"]\nsheet = "All"\n'))
+        (self.d / 'hw/b.kicad_sch').unlink()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(st.main(['build', str(table), '-o', str(self.d / 'hw/b.kicad_sch')]), 0, out.getvalue())
+        found = sd.kicad_svgs(self.d / 'hw/b.kicad_sch')
+        self.assertLessEqual({'Input', 'Supply'}, set(found))
+        a, b = ([float(v) for v in re.search(r'viewBox="([^"]+)"', found[k])[1].split()] for k in ('Input', 'Supply'))
+        self.assertLessEqual(a[1] + a[3], b[1] + 1)
 
 
 if __name__ == '__main__':

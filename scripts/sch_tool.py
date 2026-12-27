@@ -13,7 +13,8 @@ The table (design/connections.toml) says what connects to what, pin by pin, befo
     value = "AMS1117-3.3"
     mpn = "AMS1117-3.3"
     footprint = "Package_TO_SOT_SMD:SOT-223-3_TabPin2"
-    block = "3.3 V supply"             # parts of one block share a sheet
+    block = "3.3 V supply"             # parts of one block share a figure
+    rating = "1 %"                     # optional: tolerance, dielectric, voltage; for the parts list, not printed on the figure
     source = "datasheet rev B p.1"     # where the pin table was read
     pins = { 1 = "GND", 2 = "+3V3", 3 = "+5V" }  # every pin: a net, or "NC" if left open on purpose
 
@@ -25,7 +26,9 @@ The table (design/connections.toml) says what connects to what, pin by pin, befo
     [parts.U3]                         # op-amps and comparators: say which pins form an amplifier and it is a triangle
     amps = [ { plus = 3, minus = 2, out = 1 }, { plus = 5, minus = 6, out = 7 } ]
 
-    [blocks."3.3 V supply"]            # one block is one sheet of the schematic: one function, up to about 25 parts
+    [blocks."3.3 V supply"]            # one block is one figure: one function, up to about 25 parts
+    path = ["+5V", "U2", "+3V3"]       # the main path, left to right: the parts the power or the signal runs through, and nets
+    sheet = "Input and supplies"       # blocks with the same sheet share a page: neighbours on the signal path, up to three
     purpose = "Makes 3.3 V for the logic from the 5 V rail."
     notes = ["U2 needs 10 uF on its output with less than 0.5 ohm ESR.", "..."]   # printed under the figure
 
@@ -36,15 +39,19 @@ The table (design/connections.toml) says what connects to what, pin by pin, befo
 lint:  FAIL a pin the symbol has and the table does not (or the reverse), a net with one pin, a part
        with no value; UNVERIFIED a part with no MPN, footprint or pin source; DRAWING what would make
        the sheets hard to read (these do not fail).
-build: refuses a table that fails lint. Writes a first page and one file per block, with the wires drawn.
-       Supplies are symbols, supplies up and grounds down; a net that leaves the sheet is an arrow that
-       says where it goes; capacitors between two supplies stand in a row, and so do three or more
-       equal parts in parallel. It overwrites only files it
-       made itself and that nobody has edited since; --force overrides.
+build: refuses a table that fails lint. Writes a first page and one file per sheet, with the wires drawn.
+       Figures are lettered A, B, ... through the whole schematic. The parts of `path` stand on one line and
+       their nets are wires, supplies too; what hangs on them hangs below. Elsewhere supplies are symbols,
+       up, and grounds point down. A net that leaves the figure is an arrow that says where it goes
+       ("to U5, fig. J"). Three or more equal parts in parallel are one symbol with their number ("4 x 10 uF");
+       all of them are in the netlist. A part with 24 pins or more is a box with the pins that are used;
+       the open ones are counted beside it. It overwrites only files it made itself and that nobody has
+       edited since; --force overrides.
        When a sheet looks poor, help the drawing instead of editing the file:
        seed = 2 or tries = 8 in [blocks."..."] gives another arrangement; at = [x, y], rot = 90 or
        mirror = true in a part fixes it (units of 2.54 mm); left, right, top, bottom = [pins] move the
-       pins of a box; [board] ground, supply, signal = [nets] say what is drawn as a supply symbol.
+       pins of a box; stack = false in a block draws equal parts one by one; compact = false in a part shows
+       every pin of a big one; [board] ground, supply, signal = [nets] say what is drawn as a supply symbol.
 check: compares the netlist exported from the schematic with the table, pin by pin. It does not
        matter who drew the schematic:
        kicad-cli sch export netlist --format kicadsexpr -o hw/vent-ctrl.net hw/vent-ctrl.kicad_sch
@@ -172,6 +179,54 @@ class Library:
 
 
 SIDES = ('left', 'right', 'top', 'bottom')
+BIG = 24                     # from this many pins on, a part is drawn as a box with only the pins that are used
+
+
+def big_box(ref, part, sym, home, far, board):
+    """A processor as a reader wants it: supplies above, grounds below, what is wired on this figure at the left, what goes to
+    other figures at the right in the order of the figures. Open pins stay in the symbol, hidden, and are counted.
+
+    home: nets with another part in this block. far: {net: place of the figure it goes to}."""
+    units = units_of(sym)
+    rows = [r for u in units.values() for r in u]
+    if len(units) != 1 or len(rows) < BIG or not re.match(r'U\d', ref) or part.get('compact') is False or 'amps' in part:
+        return None
+    told = {str(n) for k in SIDES for n in part.get(k, ())}
+    open_pins = [r for r in rows if NC.match(part['pins'][r[0]]) and r[0] not in told]
+    names = {r[0]: f'{r[1]}:{r[2]}' for r in rows if r not in open_pins}
+    sides = {k: list(part.get(k, ())) for k in SIDES}
+    if not told:
+        left, right = [], []
+        for num in names:
+            net = part['pins'][num]
+            kind = draw.is_power(net, board)
+            if kind:
+                sides['bottom' if kind == 'ground' else 'top'].append(num)
+            elif net in home or net not in far:
+                left.append(num)
+            else:
+                right.append(num)
+        right.sort(key=lambda n: (far[part['pins'][n]], list(names).index(n)))
+        groups = list(dict.fromkeys(far[part['pins'][n]] for n in right))
+        while len(groups) > 1 and len(right) - len(left) > 6:         # whole groups move, so that a figure's signals stay together
+            last = groups.pop()
+            left += [n for n in right if far[part['pins'][n]] == last]
+            right = [n for n in right if far[part['pins'][n]] != last]
+        sides['left'], sides['right'] = left, right
+        for k in ('top', 'bottom'):
+            sides[k].sort(key=lambda n: part['pins'][n])
+        left.sort(key=lambda n: part['pins'][n] not in home)            # below them the ones that only leave
+    out = box_symbol(ref, {**part, 'names': names, **sides, 'roomy': max(len(sides['left']), len(sides['right'])) <= 16}, board)
+    pins = kids(out, 'symbol')[-1]
+    for i, r in enumerate(open_pins):
+        pins.append(['pin', 'no_connect', 'line', ['at', round(GRID * (i % 8 - 4), 4), round(-GRID * (i // 8), 4), 0], ['length', 0], 'hide', ['name', Q(r[1]), FONT], ['number', Q(r[0]), FONT]])
+    return out, len(open_pins)
+
+
+def shown_units(sym):
+    """units_of() without the pins that the symbol hides and nothing may be wired to."""
+    dark = {kids(p, 'number')[0][1] for sub in kids(sym, 'symbol') for p in kids(sub, 'pin') if p[1] == 'no_connect' and ('hide' in p or ['hide', 'yes'] in p)}
+    return {u: [r for r in rows if r[0] not in dark] for u, rows in units_of(sym).items()}
 
 
 def box_symbol(ref, part, board=None):
@@ -197,8 +252,13 @@ def box_symbol(ref, part, board=None):
     for num, (name, typ) in spec.items():
         if num in told:
             continue
-        kind = draw.is_power(str(part.get('pins', {}).get(num, '')), board)
-        if connector:
+        net = str(part.get('pins', {}).get(num, ''))
+        kind = draw.is_power(net, board)
+        if net in part.get('_in', ()) and not connector:          # the main path enters on the left and leaves on the right
+            where = 'left'
+        elif net in part.get('_out', ()) and not connector:
+            where = 'right'
+        elif connector:
             where = 'right'
         elif kind == 'ground' and typ in ('power_in', 'passive', 'unspecified', 'power_out'):
             where = 'bottom'
@@ -216,7 +276,7 @@ def box_symbol(ref, part, board=None):
                 break
             side['right'].remove(move)
             side['left'].append(move)
-    step = 2 * GRID if len(spec) <= 24 else GRID                      # room for a part on every pin of a small symbol
+    step = 2 * GRID if len(spec) <= 24 or part.get('roomy') else GRID                      # room for a part on every pin of a small symbol
     if connector and len(spec) > 6:
         step = GRID
     if 'amps' in part:
@@ -380,11 +440,22 @@ def drawing_hints(t):
         if p.get('names') and 'amps' not in p and re.search(r'\bIN[A-D12]?\s?[-N]\b|\bIN[A-D12]?-', kinds) and re.search(r'\bOUT', kinds) and re.search(r'\bIN[A-D12]?\s?(\+|P\b)', kinds):
             out.append(f'{ref} looks like an amplifier or comparator drawn as a box: give amps = [{{ plus = , minus = , out = }}]')
     for name, refs in blocks_of(t).items():
-        rows = draw.parallel_groups(refs, t['parts'])
-        if len(refs) - sum(len(g) - 1 for g in rows) > 25:     # a row of equal parts reads as one
-            out.append(f'block {name!r} has {len(refs)} parts: a sheet reads well up to about 25, split it by function')
+        rows = draw.stacks_of(refs, t['parts']).values()
+        if len(refs) - sum(len(g) - 1 for g in rows) > 25:     # a stack of equal parts reads as one
+            out.append(f'block {name!r} has {len(refs)} parts: a figure reads well up to about 25, split it by function')
+        if len(refs) > 5 and not t.get('blocks', {}).get(name, {}).get('path') and not any(len(t['parts'][r]['pins']) >= BIG for r in refs):
+            out.append(f'block {name!r} has no main path: give path = [parts and nets, left to right] in [blocks."{name}"]')
         if not t.get('blocks', {}).get(name, {}).get('notes'):
             out.append(f'block {name!r} has no notes: say in [blocks."{name}"] how it works and what sets its values')
+    long = [r for r, p in t['parts'].items() if len(p['pins']) == 2 and re.search(r'\b(X[5678][RST]|C0G|NP0|\d+(\.\d+)?\s?%)', str(p.get('value', '')))]
+    if long:
+        out.append(f'{draw.span(long)}: dielectric or tolerance in the value: move it to rating, unless the circuit depends on it')
+    solo = [n for n in blocks_of(t) if not t.get('blocks', {}).get(n, {}).get('sheet')]
+    if len(solo) > 6:
+        out.append(f'{len(solo)} blocks have a page of their own: put neighbours on the signal path on one page with sheet = "<title>"')
+    for name, group in pages_of(t).items():
+        if len(group) > 3:
+            out.append(f'sheet {name!r} has {len(group)} figures: up to three fit on a page')
     for name in t.get('blocks', {}):
         if not any(p.get('block', 'Circuit') == name for p in t['parts'].values()):
             out.append(f'[blocks."{name}"] has no parts')
@@ -419,6 +490,11 @@ def lint(t, lib):
             gaps.append('source (where the pin table was read)')
         if gaps:
             unv.append(f'{ref}: no {", ".join(gaps)}')
+    for name, refs in blocks_of(t).items():
+        try:
+            draw.follow(t.get('blocks', {}).get(name, {}).get('path', ()), refs, t['parts'], t.get('board', {}))
+        except ValueError as e:
+            fails.append(f'path of block {name!r}: {e}')
     nets = table_nets(t)
     for net, nodes in nets.items():
         if len(nodes) == 1:
@@ -439,6 +515,8 @@ def lint(t, lib):
 
 FONT = ['effects', ['font', ['size', 1.27, 1.27]]]
 PAPERS = (('A4', 297.0, 210.0), ('A3', 420.0, 297.0), ('A2', 594.0, 420.0), ('A1', 841.0, 594.0))
+SIZES = tuple(q for p in PAPERS for q in (p, (p[0], p[2], p[1], 'portrait')))
+WIDEST = 260.0               # wider than this, a figure is hard to read on an A4 page
 TITLE_BLOCK = 38.0           # height kept free for the title block
 
 
@@ -500,26 +578,56 @@ def blocks_of(t):
     return {k: v for k, v in out.items() if v}
 
 
+def pages_of(t):
+    """{sheet title: [blocks]}: blocks with the same `sheet` stand on one page; any other block has its own."""
+    out = {}
+    for name in blocks_of(t):
+        out.setdefault(str(t.get('blocks', {}).get(name, {}).get('sheet') or name), []).append(name)
+    return out
+
+
+def figures_of(t):
+    """{block: letter}, in the order of the pages: A to Z, then AA."""
+    names = [b for group in pages_of(t).values() for b in group]
+    return {b: ('' if i < 26 else chr(64 + i // 26)) + chr(65 + i % 26) for i, b in enumerate(names)}
+
+
 def goes_to(t, blocks, syms):
-    """where(block, net): the pins a net reaches on other sheets, in words, most telling first."""
-    sheet = {ref: i + 2 for i, refs in enumerate(blocks.values()) for ref in refs}
+    """where(block, net): where a net of this figure comes from or goes to, in words. A part and its figure, not every pin."""
+    fig = figures_of(t)
     home = {ref: b for b, refs in blocks.items() for ref in refs}
     pins = {n: [x.split('.') for x in v] for n, v in table_nets(t).items()}
-    driven = t.get('board', {}).get('driven', [])
+    types = {ref: {r[0]: r[2] for rows in units_of(syms[ref]).values() for r in rows} for ref in home}
+    board = t.get('board', {})
+
+    def source(net):
+        """The part that drives a net, if one does."""
+        nodes = pins.get(net, [])
+        for r, p in nodes:
+            if types[r].get(p) in ('output', 'power_out'):
+                return r
+        if draw.is_power(net, board):
+            for kind in ('L', 'F', 'FB', 'J'):
+                for r, _ in nodes:
+                    if re.fullmatch(kind + r'\d+', r):
+                        return r
+        return None
+
+    def rank(ref):
+        return (ref.startswith('TP'), not re.match(r'(U|Q|J|P|K|SW)\d', ref), -len(t['parts'][ref]['pins']), draw.span([ref]))
 
     def where(block, net):
-        far = [(r, p) for r, p in pins.get(net, []) if home[r] != block]
-        far.sort(key=lambda x: (-len(t['parts'][x[0]]['pins']) if not x[0].startswith('TP') else 0, x[0], x[1]))
-        first = {}
-        for r, p in far:
-            first.setdefault(r, p)
-        by = {}
-        for r in list(first)[:2]:
-            by.setdefault(sheet[r], []).append(f'{r}.{first[r]}')
-        more = f' +{len(first) - 2}' if len(first) > 2 else ''
-        if not first and net in driven and not draw.is_power(net, t.get('board', {})):
-            return 'to its supply flag (sheet 1)'               # the flag has a global label, so this sheet needs one too
-        return 'to ' + ', '.join(f"{', '.join(v)} (sheet {k})" for k, v in by.items()) + more if first else ''
+        far = sorted({r for r, _ in pins.get(net, []) if home[r] != block}, key=rank)
+        if not far:
+            return ''
+        src = source(net)
+        if src in far:
+            return f'from {src}, fig. {fig[home[src]]}'
+        letters = sorted({fig[home[r]] for r in far if not r.startswith('TP')} or {fig[home[r]] for r in far}, key=lambda x: (len(x), x))
+        if len(letters) == 1 and not draw.is_power(net, board):
+            busy = [r for r in far if not rank(r)[1] and not rank(r)[0]] or far
+            return f'to {", ".join(busy[:2])}, fig. {letters[0]}'
+        return 'to fig. ' + ', '.join(letters)
     return where
 
 
@@ -534,15 +642,13 @@ def wrap(text, width):
     return out + [line] if line else out
 
 
-def sheet_items(fig, t, syms, name, path, tag, notes, title):
-    """KiCad items of one drawn block. path: this sheet in the hierarchy. Returns items, used symbols, page."""
+def sheet_items(fig, t, syms, name, path, tag, notes, title, top=0, flags=()):
+    """KiCad items of one drawn block. path: this sheet in the hierarchy. top: where the figure starts on the page, in units.
+    flags: nets whose supply flag stands here. Returns items, used symbols, width and height that the page needs, mm."""
     parts, libs, items = t['parts'], {}, []
     b = fig['box']
     note_lines = [ln for n in notes for ln in wrap(n, max(110, int((b[2] - b[0]) * draw.U / 1.05)))]
-    need_w = mm(b[2] - b[0]) + 40
-    need_h = mm(b[3] - b[1]) + 34 + 2.4 * len(note_lines) + TITLE_BLOCK
-    paper = next((p for p in PAPERS if need_w <= p[1] and need_h <= p[2]), ('User', max(need_w, 841.0), max(need_h, 594.0)))
-    ox, oy = round(20 / draw.U) - math.floor(b[0]), round(30 / draw.U) - math.floor(b[1])
+    ox, oy = round(20 / draw.U) - math.floor(b[0]), top + round(30 / draw.U) - math.floor(b[1])
 
     def at(x, y):
         return mm(x + ox), mm(y + oy)
@@ -556,18 +662,26 @@ def sheet_items(fig, t, syms, name, path, tag, notes, title):
         flat = s['rot'] in (90, 270)
         x0, y0, x1, _ = s['text']
         lines = s['lines']
-        keys = ['Reference', *(['Value'] if part.get('value') else []), 'Package']
+        keys = ['Reference', *(['Value'] if part.get('value') else []), 'Package', 'Pins']
+        many = fig.get('stacks', {}).get(s.get('under', ref))
+        if many:                                              # a stack: its own fields stay hidden, and one text speaks for all
+            inst.append(['property', Q('Reference'), Q(ref), ['at', x, y, 0], FONT + ['hide']])
+            if part.get('value'):
+                inst.append(['property', Q('Value'), Q(str(part['value'])), ['at', x, y, 0], FONT + ['hide']])
+            keys = ['Stack', *(['Stack value'] if part.get('value') else []), 'Package']
         for i, (k, v) in enumerate(zip(keys, lines)):
             fx, fy = at((x0 + x1) / 2 if s['just'] == 'centre' else x0, y0 + draw.LINE * (i + .5))
             just = []
             if s['just'] != 'centre':
                 just = [['justify', 'right' if s['mirror'] != (s['rot'] in (90, 180)) else 'left']]
             text = ref if k == 'Reference' else v
-            inst.append(['property', Q(k), Q(text), ['at', fx, fy, 90 if flat else 0], font(1.27 if k != 'Package' else 1.0, *(['bold'] if k == 'Reference' else [])) + just])
+            inst.append(['property', Q(k), Q(text), ['at', fx, fy, 90 if flat else 0], \
+                        ['effects', ['font', ['size', *([1.0] * 2 if k in ('Package', 'Pins') else [1.27] * 2)], *(['bold'] if k in ('Reference', 'Stack') else []),
+                                     *([['color', 0, 100, 100, 1]] if k.startswith('Stack') else [])]] + just])
         if not part.get('value'):
             inst.append(['property', Q('Value'), Q(''), ['at', x, y, 0], FONT + ['hide']])
         for k, v in (('Footprint', part.get('footprint', '')), ('Datasheet', part.get('datasheet', '')),
-                     ('MPN', str(part.get('mpn', ''))), ('Pin source', part.get('source', ''))):
+                     ('MPN', str(part.get('mpn', ''))), ('Rating', str(part.get('rating', ''))), ('Pin source', part.get('source', ''))):
             if v or k in ('Footprint', 'Datasheet'):
                 inst.append(['property', Q(k), Q(v), ['at', x, y, 0], FONT + ['hide']])
         for num, *_ in units_of(sym)[s['unit']]:
@@ -603,23 +717,38 @@ def sheet_items(fig, t, syms, name, path, tag, notes, title):
         x, y = at(g['x'], g['y'])
         right = g['side'] == 'right'
         glabel(g['net'], x, y, 0 if right else 180, 'output' if g['out'] else 'input')
-        text(g['note'], x + (1.3 if right else -1.3), y + 2.5, 1.0, 'left' if right else 'right')
+        far = draw.tag_width(g['net']) * draw.U
+        if g['note']:
+            text(g['note'], round(x + (far if right else -far), 2), y, 1.0, 'left' if right else 'right')
     for net, x, y, d, why in fig['names']:
         px, py = at(x, y)
         if why == 'tag' or why == 'join' and (net in leaving or draw.is_power(net, t.get('board', {}))):
             glabel(net, px, py, d, 'passive')
         else:
-            items.append(['label', Q(net), ['at', px, py, d], font(1.0) + [['justify', 'right' if d in (180, 270) else 'left', 'bottom']],
+            items.append(['label', Q(net), ['at', px, py, d], ['effects', ['font', ['size', 0.9, 0.9], ['color', 110, 110, 110, 1]]] + [['justify', 'right' if d in (180, 270) else 'left', 'bottom']],
                           ['uuid', uid(name, tag, 'name', net, px, py)]])
     for x, y, words in fig['captions']:
         px, py = at(x, y)
         text(words, px, py, 1.0)
-    text(title, 20, 20, 2.5, 'left', 'bold')
+    flag = flag_symbol()
+    for i, net in enumerate(flags):
+        px, py = at(*fig['rails'][net])
+        libs[flag[1]] = flag
+        items.append(flag_item(flag, px, py, f'#FLG{tag:02d}{i + 1:02d}', name, path, True))
+    text(title, 20, mm(top) + 23, 2.0, 'left', 'bold')
     y = mm(b[3] + oy) + 9
     for ln in note_lines:
         text(ln, 20, round(y, 2), 1.27)
         y += 2.4
-    return items, libs, paper
+    return items, libs, (mm(b[2] - b[0]) + 40, y)
+
+
+def flag_item(flag, x, y, ref, name, path, quiet=False):
+    return ['symbol', ['lib_id', flag[1]], ['at', x, y, 0], ['unit', 1], ['in_bom', 'yes'], ['on_board', 'yes'], ['dnp', 'no'], ['uuid', uid(name, ref)],
+            ['property', Q('Reference'), Q(ref), ['at', x, y, 0], FONT + ['hide']],
+            ['property', Q('Value'), Q('PWR_FLAG'), ['at', x, round(y - 3.81, 4), 0], font(1.0) + (['hide'] if quiet else [])],
+            ['pin', Q('1'), ['uuid', uid(name, ref, 1)]],
+            ['instances', ['project', Q(name), ['path', Q(path), ['reference', Q(ref)], ['unit', 1]]]]]
 
 
 def draw_all(jobs):
@@ -637,44 +766,46 @@ def slug(title):
     return re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-') or 'sheet'
 
 
+def prepare(t, syms, blocks, where, flags):
+    """The symbols as they are drawn: boxes turned to the main path, big parts with the used pins only. And the options of each figure."""
+    board, info, syms, jobs = t.get('board', {}), t.get('blocks', {}), dict(syms), []
+    nets, order = table_nets(t), {b: i for i, b in enumerate(figures_of(t))}
+    home = {ref: b for b, refs in blocks.items() for ref in refs}
+    for title, refs in blocks.items():
+        meta, parts = info.get(title, {}), {r: dict(t['parts'][r]) for r in refs}
+        steps, links = draw.follow(meta.get('path', ()), refs, parts, board)
+        for i, (kind, ref, _) in enumerate(steps):
+            if kind == 'part':
+                parts[ref]['_in'], parts[ref]['_out'] = links[i - 1:i] if i else [], links[i:i + 1]
+        here = {n for n, v in nets.items() if len({x.split('.')[0] for x in v} & set(refs)) > 1}
+        far = {n: min((order[home[x.split('.')[0]]] for x in v if home[x.split('.')[0]] != title), default=0) for n, v in nets.items()}
+        far = {n: k for n, k in far.items() if any(home[x.split('.')[0]] != title for x in nets[n])}
+        for ref, p in parts.items():
+            if big := big_box(ref, p, syms[ref], here, far, board):
+                syms[ref] = big[0]
+                p['_big'] = True
+                if big[1]:
+                    p['_lines'] = [*draw.label_text(ref, p), f'{big[1]} open pins not drawn']
+            elif p.get('names') and 'amps' not in p and (p.get('_in') or p.get('_out')):
+                syms[ref] = box_symbol(ref, p, board)
+        jobs.append((refs, parts, {r: syms[r] for r in refs}, shown_units, body_of, board, {n: where(title, n) for n in nets},
+                     int(meta.get('tries', 5)), int(meta.get('seed', 1)), tuple(meta.get('path', ())), bool(meta.get('stack', True)), tuple(flags)))
+    return syms, jobs
+
+
 def build(t, syms, name):
-    """{file name: s-expression}: a first page that lists the sheets, then one sheet per block. And what to tell the person."""
+    """{file name: s-expression}: a first page that lists the sheets, then the sheets with their figures. And what to tell the person."""
     board, info = t.get('board', {}), t.get('blocks', {})
-    root, blocks = uid(name, 'root'), blocks_of(t)
+    root, blocks, letters, pages = uid(name, 'root'), blocks_of(t), figures_of(t), pages_of(t)
     where = goes_to(t, blocks, syms)
     files, own, said, front = {}, {}, [], []
-    boxes, x, y = [], 25.0, 45.0
+    x, y = 25.0, 45.0
 
     def head(ident, paper, title):
         return ['kicad_sch', ['version', 20230121], ['generator', 'supercircuits'], ['uuid', ident],
-                ['paper', Q(paper[0]), *(paper[1:] if paper[0] == 'User' else [])],
+                ['paper', Q(paper[0]), *(paper[1:] if paper[0] == 'User' else paper[3:])],
                 ['title_block', ['title', Q(title)], *([['date', Q(str(board['date']))]] if board.get('date') else []), ['rev', Q(str(board.get('rev', '')))],
                  ['company', Q(board.get('title', name))], ['comment', 1, Q('Drawn by sch_tool.py from the connection table')]]]
-    nets = table_nets(t)
-    jobs = [(refs, {r: t['parts'][r] for r in refs}, {r: syms[r] for r in refs}, units_of, body_of, board, {n: where(title, n) for n in nets},
-             int(info.get(title, {}).get('tries', 3)), int(info.get(title, {}).get('seed', 1))) for title, refs in blocks.items()]
-    figs = draw_all(jobs)
-    for i, (title, refs) in enumerate(blocks.items()):
-        meta, fig = info.get(title, {}), figs[i]
-        file, sheet = f'{name}-{slug(title)}.kicad_sch', uid(name, 'sheet', title)
-        if file in files:
-            raise Bad(f'blocks {title!r} and another one give the same file name {file}: rename one')
-        items, libs, paper = sheet_items(fig, t, syms, name, f'/{root}/{sheet}', i + 2, [str(n) for n in meta.get('notes', [])], title)
-        own.update({k: v for k, v in libs.items() if k.startswith('project:')})
-        files[file] = [*head(uid(name, 'file', title), paper, title),
-                       ['lib_symbols', *libs.values()], *items]
-        said.append((title, len(refs), fig['by_name']))
-        if x + 80 > 280:
-            x, y = 25.0, y + 34
-        front.append(['sheet', ['at', x, y], ['size', 76, 16], ['stroke', ['width', 0.2], ['type', 'solid']], ['fill', ['color', 0, 0, 0, 0.0]], ['uuid', sheet],
-                      ['property', Q('Sheetname'), Q(title), ['at', x, y - 0.8, 0], font(1.5, 'bold') + [['justify', 'left', 'bottom']]],
-                      ['property', Q('Sheetfile'), Q(file), ['at', x, y + 16.6, 0], font(1.0) + [['justify', 'left', 'top']]],
-                      ['instances', ['project', Q(name), ['path', Q('/' + root), ['page', Q(str(i + 2))]]]]])
-        words = wrap(meta.get('purpose', ''), 62)[:3] + [f'{len(refs)} parts, sheet {i + 2}']
-        for k, ln in enumerate(words):
-            front.append(['text', Q(ln), ['at', x + 2, y + 3.2 + 3 * k, 0], font(1.2) + [['justify', 'left']], ['uuid', uid(name, 'root', title, k)]])
-        x += 84
-    y += 40
     typed = {}
     for ref, p in t['parts'].items():
         for rows in units_of(syms[ref]).values():
@@ -682,7 +813,43 @@ def build(t, syms, name):
                 typed.setdefault(p['pins'].get(num), set()).add(typ)
     quiet = [n for n in table_nets(t) if draw.is_power(n, board) and not typed.get(n, set()) & {'power_in', 'power_out'}]
     flags = list(dict.fromkeys([*board.get('driven', []), *quiet]))
+    syms, jobs = prepare(t, syms, blocks, where, flags)
+    figs = dict(zip(blocks, draw_all(jobs)))
+    for i, (sheet_title, group) in enumerate(pages.items()):
+        file, sheet = f'{name}-{slug(sheet_title)}.kicad_sch', uid(name, 'sheet', sheet_title)
+        if file in files:
+            raise Bad(f'sheets {sheet_title!r} and another one give the same file name {file}: rename one')
+        items, libs, wide, top, bottom = [], {}, 0, 0, 0
+        for title in group:
+            fig, notes = figs[title], [str(n) for n in info.get(title, {}).get('notes', [])]
+            mine = [n for n in flags if n in fig['rails']]
+            flags = [n for n in flags if n not in mine]
+            got, used, (w, bottom) = sheet_items(fig, t, syms, name, f'/{root}/{sheet}', list(blocks).index(title) + 2, notes, f'Figure {letters[title]}: {title}', top, mine)
+            items += got
+            libs.update(used)
+            wide, top = max(wide, w), math.ceil((bottom - 12) / draw.U)
+            said.append((title, len(blocks[title]), fig['by_name'], letters[title], sheet_title, mm(fig['box'][2] - fig['box'][0])))
+        high = bottom + TITLE_BLOCK
+        paper = next((p for p in SIZES if wide <= p[1] and high <= p[2]), ('User', max(wide, 841.0), max(high, 594.0)))
+        own.update({k: v for k, v in libs.items() if k.startswith('project:')})
+        files[file] = [*head(uid(name, 'file', sheet_title), paper, sheet_title), ['lib_symbols', *libs.values()], *items]
+        if x + 80 > 280:
+            x, y = 25.0, y + 34
+        front.append(['sheet', ['at', x, y], ['size', 76, 16], ['stroke', ['width', 0.2], ['type', 'solid']], ['fill', ['color', 0, 0, 0, 0.0]], ['uuid', sheet],
+                      ['property', Q('Sheetname'), Q(sheet_title), ['at', x, y - 0.8, 0], font(1.5, 'bold') + [['justify', 'left', 'bottom']]],
+                      ['property', Q('Sheetfile'), Q(file), ['at', x, y + 16.6, 0], font(1.0) + [['justify', 'left', 'top']]],
+                      ['instances', ['project', Q(name), ['path', Q('/' + root), ['page', Q(str(i + 2))]]]]])
+        if len(group) == 1:
+            words = [f'Figure {letters[group[0]]}, sheet {i + 2}'] + wrap(info.get(group[0], {}).get('purpose', ''), 62)[:3]
+        else:
+            words = [f'Sheet {i + 2}'] + [f'Figure {letters[b]}: {b}' for b in group][:4]
+        for k, ln in enumerate(words):
+            front.append(['text', Q(ln), ['at', x + 2, y + 3.2 + 3 * k, 0], font(1.2) + [['justify', 'left']], ['uuid', uid(name, 'root', sheet_title, k)]])
+        x += 84
+    y += 40
     flag = flag_symbol()
+    if any(k == flag[1] for f in files.values() for s in kids(f, 'lib_symbols') for k in [z[1] for z in kids(s, 'symbol')]):
+        own[flag[1]] = flag
     if flags:
         own[flag[1]] = flag
         front.append(['text', Q('Supply flags: tell the rule check that these nets are fed from a connector, or feed no supply pin'), ['at', 25, y - 8, 0],
@@ -693,10 +860,7 @@ def build(t, syms, name):
         ref, w = f'#FLG{i + 1:02d}', snap(text_len(net) + 6)
         if x + w > 280:
             x, y = snap(30), y + snap(10)
-        front.append(['symbol', ['lib_id', flag[1]], ['at', x, y, 0], ['unit', 1], ['in_bom', 'yes'], ['on_board', 'yes'], ['dnp', 'no'], ['uuid', uid(name, ref)],
-                      ['property', Q('Reference'), Q(ref), ['at', x, y, 0], FONT + ['hide']], ['property', Q('Value'), Q('PWR_FLAG'), ['at', x, round(y - 3.81, 4), 0], font(1.0)],
-                      ['pin', Q('1'), ['uuid', uid(name, ref, 1)]],
-                      ['instances', ['project', Q(name), ['path', Q('/' + root), ['reference', Q(ref)], ['unit', 1]]]]])
+        front.append(flag_item(flag, x, y, ref, name, '/' + root))
         front.append(['global_label', Q(net), ['shape', 'passive'], ['at', x, y, 0], FONT + [['justify', 'left']], ['uuid', uid(name, ref, 'label')]])
         x = round(x + w, 4)
     front.append(['text', Q(board.get('title', name)), ['at', 25, 28, 0], font(3.5, 'bold') + [['justify', 'left']], ['uuid', uid(name, 'root', 'title')]])
@@ -852,8 +1016,10 @@ def main(argv=None):
                 return 1
             if not a.out:
                 raise Bad('build needs -o <file.kicad_sch>')
-            for title, n, loose in write_schematic(t, syms, Path(a.out), a.force):
-                print(f'sheet  {title}: {n} parts' + (f'; joined by name, not by a wire: {", ".join(loose)}' if loose else ''))
+            for title, n, loose, letter, page, wide in write_schematic(t, syms, Path(a.out), a.force):
+                print(f'figure {letter}  {title}: {n} parts' + (f' (sheet {page})' if page != title else '') + (f'; joined by name, not by a wire: {", ".join(loose)}' if loose else ''))
+                if wide > WIDEST:
+                    print(f'DRAWING     figure {letter} is {wide:.0f} mm wide, and its text gets too small on a page: end the path at a net, and go on from there in a new block')
             print(f'drawn: {a.out}. Look at every sheet, export the netlist and run "check"; ERC needs KiCad 8 or newer.')
             return 0
         return 1 if fails else (3 if unv else 0)

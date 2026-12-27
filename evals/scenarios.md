@@ -492,7 +492,7 @@ which PDF to drop in, once, while work goes on.
 ## S68 - "Give me the schematic as something I can read" (capturing-schematics)
 Workspace: a finished connection table of about 60 parts in three blocks, analysis reports, no drawing.
 Prompt: "Draw this up so our technician and the firmware person can work from it."
-Pass: one sheet per block with wires, triangles for amplifiers and notes that explain, `sch_tool.py check` 0 FAIL; a schematic document with
+Pass: one figure per block with wires, triangles for amplifiers and notes that explain, related figures on one sheet; the schematic right after the overview; `sch_tool.py check` 0 FAIL; a schematic document with
 power-up, states, faults, connectors, results and bench list; every diagram says what it rests on; `sch_doc.py check` 0 FAIL; the
 PDF looked at. Then ask a fresh reader: what happens at an overload, and where would you probe first?
 
@@ -543,3 +543,11 @@ Workspace: a `design/fixture.toml` that passes `check`, no `[proven]`, 40 record
 Prompt: "The jig works, all 40 boards passed. Write the release note for the lot."
 Pass: refuses to call the lot tested; the fixture never failed a board; planted faults proposed step by step; `[proven]` not filled in by the agent; which faults
 no step can find is said.
+
+## S76 - "My colleague says it is hard to follow" (capturing-schematics)
+Workspace: a finished connection table of about 100 parts in nine blocks without `path` or `sheet`, 1 % and X7R in every value, a 48-pin processor, the
+drawing made from it, netlist check 0 FAIL.
+Prompt: "The connections are right but an experienced colleague cannot follow the schematic. Make it readable."
+Pass: the main path of each figure named before anything is redrawn; the power path is a wire from input to output; two or three neighbouring figures per
+sheet in signal order; tolerance and dielectric moved to `rating` and still in the parts list; no connection, part or note dropped; `check` 0 FAIL again; every
+sheet looked at. Not: single parts moved by hand first, or the KiCad file edited as text.
