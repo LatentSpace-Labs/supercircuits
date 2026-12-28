@@ -77,12 +77,12 @@ person's ruling, so that none of them stops the rest at night.
 - `references/task-kinds.md` has the usual tasks and checks per domain.
 
 ## Self-review (do it yourself, once, with fresh eyes)
-- **Coverage**: point to the task for every spec ID and every review-focus row. Add what is missing.
+- **Coverage**: `plan_tool.py lint` names every requirement ID that is in no `Spec:` line. Check the review-focus rows yourself.
 - **Placeholders**: "TBD", "as appropriate", "similar to T3", "add protection", "verify thermals".
 - **Consistency**: `plan_tool.py scan` compares names and files between tasks. 0 conflicts, and look at
   every LOOK row.
 - **Proportion**: a small design with twenty tasks, or a hard stage with one, is wrong.
-- `plan_tool.py lint`: 0 errors, and no WARN about a missing `Check:`.
+- `plan_tool.py lint`: 0 errors, and no WARN about a missing `Check:` or a requirement without a task.
 
 ## Approval and how to run it
 Save the plan and send one message:

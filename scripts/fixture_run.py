@@ -127,6 +127,7 @@ def main(argv=None):
         d = worksheet.read(a.file, fixture_check.KEYS, fixture_check.RANGES)
         fixture_check.P.update(fixture_check.load_policy(a.policy)[0])
         _, s = fixture_check.check(d, Path(a.file).resolve().parent)
+        worksheet.finish(s, d)
         for st in d['step']:
             if 'read' in st and ('limits' not in st or a.simulate and 'expect' not in st):
                 raise ValueError(f'step {st["name"]}: a reading needs limits, and expect to simulate')
@@ -136,7 +137,7 @@ def main(argv=None):
             raise ValueError(f'no [[instrument]] named {", ".join(sorted(lost))}')
     except worksheet.BAD_INPUT as e:
         return worksheet.bad_input('fixture_run', e)
-    left = [r['row'] for r in s.rows if r['status'] in ('FAIL', 'UNVERIFIED')]
+    left = [r['row'] for r in s.rows if r['status'] in ('FAIL', 'UNVERIFIED', 'STALE')]
     proven = d.get('proven', {})
     why = ([f'{len(left)} rows of fixture_check.py not passed'] if left else []) + ([] if all(proven.get(k) for k in ('by', 'date', 'record')) else ['fixture not proven with a good and a bad board'])
     if why and not (a.simulate or a.engineering):

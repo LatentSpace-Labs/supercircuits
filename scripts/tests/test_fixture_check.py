@@ -318,7 +318,7 @@ class Option(unittest.TestCase):
             return [r['status'] for r in s.rows]
 
     def test_answers(self):
-        self.assertEqual(self.gate('**Test fixture:** no (Ingrid, 2026-01-02): 5 boards'), [])
+        self.assertEqual(self.gate('**Test fixture:** no (Ingrid, 2026-01-02): 5 boards'), ['NOT APPLICABLE'])
         self.assertEqual(self.gate('**Test fixture:** later (agent\'s proposal, 2026-01-02): 50 boards'), ['INFO'])
         self.assertEqual(self.gate(''), ['INFO'])
         self.assertEqual(self.gate('**Test fixture:** <yes | no | later>'), ['INFO'])

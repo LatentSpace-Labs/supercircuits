@@ -1,5 +1,6 @@
 # design/converters/<rail>.toml - one file per converter, checked by scripts/converter_check.py.
 # Every part names its source: datasheet revision and page, or the ledger entry it was copied from.
+# A value that something else uses too comes from the ledger by name: vout = "L:Vout_3v3".
 # SI units throughout (V, A, Hz, H, F, ohm, s, C/W). Leave a value out rather than guess it: the checker marks that
 # row UNVERIFIED. It refuses a key that is not in this template, so a misspelled one cannot go unnoticed.
 

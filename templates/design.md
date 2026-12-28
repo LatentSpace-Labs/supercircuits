@@ -110,6 +110,23 @@ Picked: <approach>, by <name> on <date>, because <their reason>.
 | # | Decision | Decided by (name and date, or "agent's call") | Why | If wrong |
 |---|---|---|---|---|
 
+### Engineering areas
+<!-- Say yes or no for each. A yes needs its worksheet before the release, a no needs a reason somebody can disagree with.
+     Keep the names: design_check.py and release_check.py read them. -->
+| Area | Applies | Worksheet, or why not |
+|---|---|---|
+| Converters | <yes or no> | `design/converters/<rail>.toml` |
+| Gate drive and pulsed current | <yes or no> | `design/drives/<stage>.toml` |
+| High voltage and EMC | <yes or no> | `design/hv-emc.toml` |
+| Input protection | <yes or no> | `design/protection.toml` |
+| Analog measurement | <yes or no> | `design/analog/<channel>.toml` |
+| Processor support | <yes or no> | `design/mcu.toml` |
+| Interfaces | <yes or no> | `design/interfaces.toml` |
+| Power distribution | <yes or no> | `design/pdn/<rail>.toml` |
+| Operation and firmware | <yes or no> | `design/operation.toml` |
+| Enclosure | <yes or no> | `design/enclosure.toml` |
+| Heat | <yes or no> | `design/thermal.toml` |
+
 **Decisions ahead:** <choices already in sight, each with a recommendation>
 **Test fixture:** <yes | no | later> (<name or "agent's proposal">, <date>): <reason, with the number of boards>
 **Left to the builder:** <what the detailed work may decide freely>

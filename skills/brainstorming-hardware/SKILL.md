@@ -129,6 +129,9 @@ judge every limit and every choice from the page, without asking you.
 - **Test fixture**: optional. Section 10 has one line for it, yes, no or later, with your recommendation for this quantity (designing-test-fixtures).
   Mention it once while you talk about quantity and proof, or in the design hand-over. It is never a question that holds up the design.
 
+- **Engineering areas** (section 10): yes or no for each, and a no has a reason. The release check fails a yes that nobody checked, and
+  an area that you leave out here is the one that nobody will miss until the board is built.
+
 For a small job it is half a page: limits with reasons, how it works, decisions. No builder check.
 **Apply the policy's derating to every rating the file names**, at the temperature where the rating is lowest: a 1200 V part
 at 1100 V fails it. Save the file in the person's project folder, wherever that is, never in the folder of this plugin. No repository is
@@ -150,7 +153,9 @@ fixes yet.
 ## Design approval
 Hand over the design in one message: what it is and why this approach; the decisions of section 1 with your recommendation
 for each; anything that changed since they picked, including what you had told them wrong; which estimates miss or graze a limit; what
-you could not verify; the link. Ask what is wrong and whether they approve it. Record name and date in its Status line.
+you could not verify; the link. Ask what is wrong and whether they approve it. After their yes, run
+`design_check.py design/design.md --approve --by "<name>"`. It ties the approval to the limits, the approach, the areas, the decisions and
+`policy.toml` as they are now; changing one of them later voids it. Never run it without that yes.
 
 If they say it is too little to decide from, they are right: add the missing numbers and bring it back. Do not explain the table.
 
@@ -189,7 +194,7 @@ that means mains or a solar panel."
 - [ ] Every limit says why it has that value and what changing it does. `design_check.py`: 0 FAIL.
 - [ ] Every value they did not give is marked as your call or an assumption.
 - [ ] The builder check ran, its open points are settled, and changed circuits were checked again.
-- [ ] Approval of the written design is recorded with a name and date, or the Status line says that the agent picked and nobody has approved.
+- [ ] Approval of the written design is recorded with `--approve` and their name, or the Status line says that the agent picked and nobody has approved.
 
 ## Red flags
 | Thought | Reality |

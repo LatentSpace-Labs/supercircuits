@@ -108,6 +108,20 @@ class PlanToolTest(unittest.TestCase):
         self.assertEqual(self.run_cmd('check', 'T1', plan=p)[0], 0)
         self.assertTrue(mark.exists())
 
+    def test_a_requirement_without_a_task_is_listed(self):
+        p = self.plan.with_name('req.md')
+        rows = ''.join(f'| REQ-C{i} | x | 1 V |\n' for i in range(1, 6)) + '| REQ-P1 | x | 1 V |\n'
+        (p.parent / 'design.md').write_text(f'# X\n## 3. Requirements\n| ID | Requirement | Limit |\n|---|---|---|\n{rows}')
+        p.write_text('### T1 - A\nSpec: REQ-C1 to REQ-C3, REQ-P1 (9 V)\nInputs: x\nOutput: y\nVerification: 0 FAIL\nBlocks: T2\n\n'
+                     '### T2 - Release\nSpec: all\nInputs: x\nOutput: z\nVerification: all lines evidenced\nGate: release\nBlocks: none\n')
+        code, out = self.run_cmd('lint', plan=p)
+        self.assertEqual((code, out.count('no task names it')), (0, 2), out)
+        self.assertIn('REQ-C4:', out)
+
+    def test_a_stale_check_does_not_close_a_task(self):
+        p = self.small(cmd="echo '0 FAIL, 0 UNVERIFIED, 3 PASS, 1 STALE'")
+        self.assertIn('reports 1 STALE', self.run_cmd('done', 'T1', plan=p)[1])
+
     def test_trust_is_for_one_project(self):
         other = self.plan.parent / 'other' / 'design'
         other.mkdir(parents=True)

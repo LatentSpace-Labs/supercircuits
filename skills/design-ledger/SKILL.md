@@ -21,6 +21,10 @@ written; nothing tied them. (`examples/fan-controller` reproduces both.)
 - `[params.<name>]`: `value` in SI units, `source` (datasheet + revision + page, calculation
   file, measurement ID, or `assumption`), `tolerance` (relative), optional `bom_ref` / `mpn`.
   Every assumption has `retire_by` naming the stage that replaces it.
+- Worksheets take a shared value by name: `vout = "L:Vout_3v3"`. `source = "L:<name>"` takes over that entry's source. A name that is not in
+  the ledger is an error. Type a number into a worksheet only if nothing else uses it.
+- A `source` that names a project file is checked: the file exists, holds the value, and is not older than its inputs (`evidence.py`).
+  Start it with its kind: `datasheet:`, `calc:`, `simulation:`, `measurement:` or `assumption`.
 - `used_in`: files that use the value, with a regex that extracts it. Prefer making models
   **read** the ledger (`scripts/pcb_ledger.py` provides `load()`); use regexes for files you
   cannot change.
@@ -32,7 +36,8 @@ written; nothing tied them. (`examples/fan-controller` reproduces both.)
 
 1. Change the ledger first, then the BOM, schematic and models, then run:
    `python3 <plugin>/scripts/ledger_check.py --bom <bom.csv> --ledger design/ledger.toml [--policy design/policy.toml]`
-   Paste the summary line. Zero errors before calling the change done.
+   Paste the summary line. Zero errors before calling the change done. STALE means that a report is older than its inputs: run the
+   analysis again. Stamping it without running it hides the change.
 2. Never retype a number from chat into a model; never tune a model parameter without
    moving the ledger and the BOM with it.
 3. Every revision records in `design/CHANGELOG.md` what changed, why, which params moved,

@@ -36,12 +36,14 @@ release_check.py --root . --rev <x>        fix what fails, record the decisions,
 |---|---|---|
 | Revision | saved as `revisions/<x>`, intact, equal to the project (git: clean tree, tagged) | "the latest files" |
 | Ledger | `ledger_check.py --policy` re-run: 0 errors; each warning resolved or accepted | last week's output |
-| Approval | `design/design.md` says who approved it and when | "they liked it" |
-| Worksheets | every domain worksheet re-run by its checker: 0 FAIL; UNVERIFIED rows sourced or accepted | the design review saying it passed |
+| Approval | `design/design.md` says who approved it and when, and nothing they approved has changed since | "they liked it" |
+| Worksheets | every domain worksheet re-run by its checker: 0 FAIL; UNVERIFIED rows sourced or accepted, STALE reports run again | the design review saying it passed |
+| Areas | every engineering area of the design is yes with its worksheet, or no with a reason | "no worksheet, so nothing to check" |
 | Schematic | `sch_tool.py check` on a netlist exported now: equal to the connection table | "nothing changed since" |
 | Electrical rules | KiCad's ERC run now by `release_check.py`: 0 errors, each warning looked at; without KiCad you run it by hand | "it was clean before the last edit" |
 | Board | `pcb_tool.py check`: 0 FAIL; each UNVERIFIED line answered or accepted | a DRC run before the last edit |
 | Plan | every task done with evidence; no open ruling items. Only a task that says `Gate: release` may be open | "we know about that one" |
+| Requirements | each ID is in the `Spec:` line of a task | "the plan is done" |
 | Decisions | every choice the agent logged is accepted or changed by a named person | "nobody objected" |
 | Reviews | each stage's file has a dated sign-off that approves, and "rejected" fails it; every Blocker and Major has one closing word as its Status: closed, fixed, resolved, waived, accepted, done | a review in chat; "to be fixed" |
 | Changes | changelog section for this revision; silkscreen revision matches | notes on a saved step, commit messages |
@@ -55,6 +57,21 @@ recommendation and which pads are missing for it (designing-test-fixtures). Afte
 `release_check.py` re-runs the lines it can and marks the rest UNVERIFIED; it never shows
 PASS for something missing. Lines it cannot see (fab notes content, stock this week, and the schematic or
 board when they have no `design/connections.toml` or `design/board.toml`) you check by hand and record with the source and date.
+
+**Exceptions.** Only a named person accepts an open line, on what you showed them. For a row of a worksheet, write it there:
+```
+[[waive]]
+row = "L peak current in current limit"      # name, value and limit exactly as the checker shows them
+value = "5.8"
+limit = "<= Isat_hot 5.0 A"
+by = "<name>"
+date = 2026-12-28
+reason = "<theirs>"
+```
+For a line of the release check, use the exceptions table of the release note, with the line's code. Both become WAIVED, stay in the
+report, and open again when the number or anything behind the line changes. Never write a name that did not say yes.
+
+**Review level.** Copy that line into the release note as it is. An AI review is not an engineer's, and a prediction is not a measurement.
 
 **Package from KiCad**, from the saved revision into one folder, zones filled and `pcb_tool.py check` (or DRC) run just before it was saved.
 In a project that uses git, export from the tagged commit and use `hw/` instead of `revisions/<x>/hw/`:

@@ -8,6 +8,7 @@ from unittest import mock
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
+import evidence  # noqa: E402
 import release_check as rc  # noqa: E402
 from test_package_check import write_board, write_package  # noqa: E402
 
@@ -35,6 +36,7 @@ class ReleaseCheckTest(unittest.TestCase):
         (r / 'design' / 'ledger.toml').write_text('[params.x]\nvalue = 1.0\nsource = "datasheet: EXQ6015 rev B p.1"\n')
         shutil.copy(ROOT / 'templates' / 'policy.toml', r / 'design' / 'policy.toml')
         (r / 'design' / 'design.md').write_text(DESIGN)
+        rc.dc.approve(r / 'design' / 'design.md', 'Jo', '2026-12-20')
         (r / 'design' / 'plan.md').write_text(PLAN)
         (r / 'design' / 'progress.md').write_text('# Progress\n\n## T1 - done - 2026-12-20\nEvidence: margin 31 %\n')
         (r / 'design' / 'reviews' / 'R1-schematic.md').write_text(REVIEW)
@@ -64,13 +66,93 @@ class ReleaseCheckTest(unittest.TestCase):
         subprocess.run(['git', 'tag', 'revB'], cwd=self.root, check=True)
 
     def test_a_design_that_nobody_approved_is_not_released(self):
-        for line, want in (('Status: approved by Jo on 2026-12-20', 'PASS'), ('**Status:** approved by Jo on 2026-12-20', 'PASS'),
+        for line, want in (('Status: approved by Jo on 2026-12-20', 'UNVERIFIED'), ('**Status:** approved by Jo on 2026-12-20', 'UNVERIFIED'),    # by whom, not what
                            ('Status: draft, revision A, not yet approved', 'FAIL'), ('Status: draft, not yet approved; approach B picked by the agent on 2026-12-20', 'FAIL'),
                            ('Status: draft, revision A, not yet approved | approved by <name> on <date>', 'FAIL'), ('No line', 'FAIL')):
             (self.root / 'design' / 'design.md').write_text(f'# Board\n\n{line}\n')
             self.assertEqual(self.run_gate()[1]['Approval']['status'], want, line)
         (self.root / 'design' / 'design.md').unlink()
         self.assertEqual(self.run_gate()[1]['Approval']['status'], 'UNVERIFIED')
+
+    def test_a_limit_changed_after_the_approval_fails(self):
+        f = self.root / 'design' / 'design.md'
+        self.assertEqual(self.run_gate()[1]['Approval']['status'], 'PASS')
+        f.write_text(f.read_text().replace('28 V', '36 V'))
+        r = self.run_gate()[1]['Approval']
+        self.assertEqual(r['status'], 'FAIL')
+        self.assertIn('REQ-P1 was "input | 28 V", now "input | 36 V"', r['note'])
+
+    def test_areas(self):
+        f, d = self.root / 'design' / 'design.md', self.root / 'design'
+        self.assertEqual(self.run_gate()[1]['Areas']['status'], 'UNVERIFIED')
+        (d / 'protection.toml').write_text('')
+        f.write_text(DESIGN + '\n### Engineering areas\n| Area | Applies | Worksheet, or why not |\n|---|---|---|\n| Converters | yes | design/converters/3v3.toml |\n'
+                     '| Heat | no | 0.2 W in open air |\n| Input protection | no | battery inside |\n| Enclosure | no | |\n')
+        rows = self.run_gate()[1]
+        self.assertEqual({k: rows[f'Area {k}']['status'] for k in ('Converters', 'Heat', 'Input protection', 'Enclosure', 'Interfaces')},
+                         {'Converters': 'FAIL', 'Heat': 'NOT APPLICABLE', 'Input protection': 'UNVERIFIED', 'Enclosure': 'UNVERIFIED', 'Interfaces': 'UNVERIFIED'})
+        self.assertNotIn('Areas', rows)
+        (d / 'converters').mkdir()
+        (d / 'converters' / '3v3.toml').write_text('')
+        self.assertNotIn('Area Converters', self.run_gate()[1])
+
+    def test_a_requirement_without_a_task(self):
+        r = self.run_gate()[1]['Requirements']
+        self.assertEqual((r['status'], r['note']), ('UNVERIFIED', 'in none: REQ-P1, REQ-E2'))
+        plan = self.root / 'design' / 'plan.md'
+        plan.write_text(plan.read_text().replace('Spec: R1', 'Spec: REQ-P1, REQ-E2'))
+        self.assertEqual(self.run_gate()[1]['Requirements']['status'], 'PASS')
+
+    def test_who_has_reviewed(self):
+        self.assertIn('person, kind not said (Jo)', self.run_gate()[1]['Review level']['value'])
+        f = self.root / 'design' / 'reviews' / 'R1-schematic.md'
+        f.write_text(REVIEW.split('## Sign-off')[0] + '## Sign-off\n| Role | Name | Kind | Date | Decision |\n|---|---|---|---|---|\n| Reviewer | Claude | engineer | 2026-12-20 | approved |\n')
+        r = self.run_gate()[1]['Review level']
+        self.assertIn('AI (Claude)', r['value'])                       # whatever the agent wrote under Kind
+        self.assertIn('no engineer', r['note'])
+        f.write_text(f.read_text() + '| Lead | Jo | engineer | 2026-12-21 | approved |\n')
+        (self.root / 'test' / 'test-plan.md').write_text('| Test ID | Spec ID | Result |\n|---|---|---|\n| T1 | REQ-P1 | 28.1 V |\n| T2 | REQ-E2 | |\n')
+        r = self.run_gate()[1]['Review level']
+        self.assertIn('AI (Claude), engineer (Jo)', r['value'])
+        self.assertIn('1 of 2 tests', r['value'])
+        self.assertEqual(r['note'], '')
+
+    def test_exceptions_accepted_by_name(self):
+        head = '# Release\n## Exceptions\n| Item | Code | Risk | Approved by | Date |\n|---|---|---|---|---|\n'
+        note = self.root / 'design' / 'release-B.md'
+        value = self.run_gate()[1]['Worksheets']['code']
+        note.write_text(head + f'| Worksheets | {value} | made-up board | Jo | 2026-12-28 |\n')
+        r = self.run_gate()[1]['Worksheets']
+        self.assertEqual(r['status'], 'WAIVED')
+        self.assertIn('accepted by Jo', r['note'])
+        for row in ('| Worksheets | something else | made-up board | Jo | 2026-12-28 |', f'| Worksheets | {value} | made-up board | Claude | 2026-12-28 |',
+                    f'| Worksheets | {value} | made-up board | Jo | soon |'):
+            note.write_text(head + row + '\n')
+            rows = self.run_gate()[1]
+            self.assertEqual((rows['Worksheets']['status'], rows['Exception Worksheets']['status']), ('UNVERIFIED', 'UNVERIFIED'), row)
+
+    def test_an_exception_covers_only_what_was_behind_the_line(self):
+        ledger = self.root / 'design' / 'ledger.toml'
+        ledger.write_text('[params.x]\nvalue = 1.0\nsource = "assumption"\n')
+        r = self.run_gate()[1]['Ledger']
+        (self.root / 'design' / 'release-B.md').write_text(f'| Item | Code | Risk | Approved by | Date |\n|---|---|---|---|---|\n| Ledger | {r["code"]} | known | Jo | 2026-12-28 |\n')
+        self.assertEqual(self.run_gate()[1]['Ledger']['status'], 'WAIVED')
+        ledger.write_text('[params.y]\nvalue = 9.0\nsource = "assumption"\n')                 # the line reads the same: 0 errors, 1 warnings
+        now = self.run_gate()[1]
+        self.assertEqual((now['Ledger']['status'], now['Ledger']['value']), ('UNVERIFIED', r['value']))
+        self.assertIn('ask again', now['Exception Ledger']['note'])
+
+    def test_a_ledger_on_an_old_report_is_stale(self):
+        d = self.root
+        (d / 'analysis').mkdir()
+        (d / 'analysis' / 'm.py').write_text('1')
+        (d / 'analysis' / 'r.md').write_text('x = 1.0\n')
+        evidence.stamp(d / 'analysis' / 'r.md', ['analysis/m.py'], d)
+        (d / 'design' / 'ledger.toml').write_text('[params.x]\nvalue = 1.0\nsource = "calc: analysis/r.md"\n')
+        self.assertEqual(self.run_gate()[1]['Ledger']['status'], 'PASS')
+        (d / 'analysis' / 'm.py').write_text('2')
+        code, rows, c = self.run_gate()
+        self.assertEqual((rows['Ledger']['status'], c['STALE']), ('STALE', 1))
 
     def test_checks_only_runs_just_the_calculations(self):
         def run():

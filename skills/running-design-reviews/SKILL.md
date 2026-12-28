@@ -59,6 +59,7 @@ has the datasheets open, and is measured by what they find, not by how fast they
    missing exports arrive. If no subagent can be dispatched, do the checklist-first second pass
    now rather than leaving the independent review open.
 6. **Sign-off.** The roles in the table sign in the review file. Findings closed or accepted.
+   `Kind` says who looked: author, AI or engineer. Your own review is AI, whatever role you played. The release note repeats it.
    Re-review only what changed after a fix, and say so.
 
 ## Red flags

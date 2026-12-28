@@ -393,6 +393,7 @@ def main(argv=None):
         limits, pnote = load_policy(a.policy)
         P.update(limits)
         x, s = check(d, Path(a.file).resolve().parent)
+        worksheet.finish(s, d)
         title = d.get('name', Path(a.file).stem)
         text, c = worksheet.render('Enclosure', 'enclosure_check', title, s, pnote)
         code = worksheet.exit_code(c)

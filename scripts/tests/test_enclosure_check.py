@@ -118,6 +118,9 @@ class Drawing(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t, redirect_stdout(io.StringIO()):
             f = Path(t) / 'e.toml'
             f.write_text(text)
+            for name in ('board', 'hv-emc'):                     # the files that the template names as sources
+                (Path(t) / 'design').mkdir(exist_ok=True)
+                (Path(t) / 'design' / f'{name}.toml').write_text('')
             code = ec.main(['draw', str(f), '-o', f'{t}/mech'])
             return code, {p.name: p.read_text() for p in (Path(t) / 'mech').iterdir()}
 

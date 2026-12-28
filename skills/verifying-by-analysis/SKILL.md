@@ -45,7 +45,8 @@ limit (spec ID) + hand prediction, written down
    digital I/O) through an ngspice/LTspice MCP or spicelib. A hand-written behavioural model is
    fine for exploration but must first reproduce a datasheet curve or an analytic case (for
    example the RL step, tau = L/R) within a stated error.
-5. Parameters come from the ledger (`scripts/pcb_ledger.py`), never retyped.
+5. Parameters come from the ledger (`scripts/pcb_ledger.py`), never retyped. The run ends with `P.stamp(report, __file__)`, or
+   `evidence.py stamp <report> <files> L:<name> ...`: the report then records what it was made from, and turns STALE when that changes.
 6. Corners: supply min/max, temperature min/max, component tolerance, ageing, and every
    assumed parasitic at the multipliers in `design/policy.toml` (default 0.5x, 1x, 2x). If the
    pass depends on an assumption, say so in the report's first line.
@@ -105,7 +106,8 @@ and the result is UNVERIFIED, not PASS. Result: 14.6 %, FAIL, within 10 % of the
 - [ ] Model reproduced a known case; parameters read from the ledger.
 - [ ] Corners and assumed parasitics swept; assumptions the pass depends on named first.
 - [ ] Result within `model_vs_handcalc_max_gap` of the prediction, or the gap explained.
-- [ ] `analysis/reports/<task>.md` written by the runner, with hashes, corners and PASS/FAIL.
+- [ ] `analysis/reports/<task>.md` written by the runner, with its inputs stamped, corners and PASS/FAIL. The number that the
+      ledger or a worksheet takes from it stands in it, as `<name> = <value>` or in a table.
 
 Output: the report and the metric's test. Next: `plan_tool.py done`, which runs the task's Check, or debugging-hardware if analysis and measurement disagree.
 

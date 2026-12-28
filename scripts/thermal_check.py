@@ -389,6 +389,7 @@ def main(argv=None):
         worksheet.check_values(d, RANGES)
         s = Sheet()
         rows(d, s)
+        worksheet.finish(s, d)
     except worksheet.BAD_INPUT as e:
         return worksheet.bad_input('thermal_check', e)
     text, c = worksheet.render('Thermal, hand calculation', 'thermal_check', d.get('name', Path(a.file).stem) + (f' WHAT IF {", ".join(a.set)}' if a.set else ''), s, pnote)

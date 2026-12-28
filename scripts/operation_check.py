@@ -499,6 +499,7 @@ def main(argv=None):
         limits, pnote = load_policy(a.policy)
         P.update(limits)
         s = check(d)
+        worksheet.finish(s, d)
         if a.write:
             write(a.write, tables(d, a.file))
     except worksheet.BAD_INPUT as e:

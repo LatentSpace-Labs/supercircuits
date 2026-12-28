@@ -30,7 +30,8 @@ touches. Save the state before the change first (starting-design-work); several 
    - test impact (which tests must re-run, fixture changes)
 3. **Make the change**: ledger first, then schematic/BOM/models.
 4. **Re-verify only what the impact list names**: `ledger_check.py`, the affected analyses,
-   the affected checklist sections. Say what was not re-run and why.
+   the affected checklist sections. Whatever shows STALE belongs on the list. A changed limit, decision, area or policy value voids the
+   design approval: show the person what changed, and record their new yes with `design_check.py --approve`. Say what was not re-run and why.
 5. **Revision**: bump the revision (board, BOM, schematic) when the change is released, and save it under that name
    (`rev_tool.py save <x>`; a tag in git). `rev_tool.py diff <old>` lists the changed files: each needs an entry.
    Batch several changes into one revision when they are released together, each with its
