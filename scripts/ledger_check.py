@@ -146,6 +146,8 @@ def col(row, key):
 
 def is_dnp(row):
     v = col(row, 'dnp').lower()
+    if re.fullmatch(r'0+', col(row, 'qty')):         # listed, none bought
+        return True
     if not v:
         return bool(re.search(r'\b(dnp|dni|do not (populate|fit))\b', col(row, 'value') + ' ' + col(row, 'desc'), re.I))
     if v in ('populate', 'fitted'):
@@ -175,7 +177,7 @@ def load_bom(path, ignore_gaps=False):
             continue
         qty, desc, mpn, value = col(row, 'qty'), col(row, 'desc'), col(row, 'mpn'), col(row, 'value')
         dnp = is_dnp(row)
-        if qty and re.fullmatch(r'\d+', qty) and int(qty) != len(refs):
+        if qty and re.fullmatch(r'\d+', qty) and int(qty) not in (0, len(refs)):
             R.error('bom', f'line {i}: quantity {qty} but {len(refs)} references ({col(row, "ref")})')
         text = f'{value} {desc}'
         if RISK.search(text):

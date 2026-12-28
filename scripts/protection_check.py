@@ -56,6 +56,7 @@ KEYS = {
     'linear_clamp': 'name threat i_load v_clamp soa_w',
     'esd': 'name level_kv c_line_pf c_budget_pf i_tlp v_clamp_tlp pin_max_v',
 }
+RANGES = {}     # every number has to be 0 or more: the direction of a voltage is in polarity and in the key's name
 
 
 def solve(c, t):
@@ -224,7 +225,7 @@ def check(d):
 
 
 def main(argv=None):
-    return worksheet.run('protection_check', 'Protection worksheet', __doc__, KEYS, P, load_policy, check, argv)
+    return worksheet.run('protection_check', 'Protection worksheet', __doc__, KEYS, RANGES, P, load_policy, check, argv)
 
 
 if __name__ == '__main__':

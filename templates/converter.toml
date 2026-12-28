@@ -20,6 +20,9 @@ load_step_dv = 0.15           # V allowed deviation
 [controller]                 # datasheet maximums, not typicals
 source = "PLACEHOLDER: MPN, datasheet revision and page"
 ton_min = 100e-9             # max of the minimum on-time
+dmax = 0.9                   # lowest guaranteed maximum duty; or toff_min = the longest minimum off-time; 1.0 if it can stay on
+# ilim_peak_min = 4.2        # datasheet minimum: the full load must still fit under it
+# skips_cycles = "yes, below 0.4 V at COMP"     # boost, when the on-time at Vin max is below ton_min
 ilim_peak_max = 5.8          # or ilim_valley_max for valley current-mode parts
 # cout_min = 15e-6           # internally compensated parts: allowed effective Cout (either bound alone is fine)
 # cout_max = 100e-6

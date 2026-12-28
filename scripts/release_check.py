@@ -3,7 +3,7 @@
     python3 release_check.py --root . --rev B [--package fab/revB] [--policy design/policy.toml] [--json]
 
 Every gate line is re-run or re-read from the project; nothing is taken from an earlier report.
-With --checks-only it runs just the Ledger, Worksheets, Schematic and Board lines that the project has: the starting check before a plan is
+With --checks-only it runs just the Ledger, Worksheets, Schematic, Electrical rules and Board lines that the project has: the starting check before a plan is
 run, and a quick "does everything still pass". Exit 0 then also covers a new board with nothing to check.
   Revision   the design is a saved revision and nothing changed since: revisions/<rev> (rev_tool.py), or in a
              project that uses git, a clean tree with a tag. Not saved or not tagged UNVERIFIED, changed FAIL
@@ -11,15 +11,18 @@ run, and a quick "does everything still pass". Exit 0 then also covers a new boa
   Ledger     ledger_check.py on bom.csv (or --bom) + design/ledger.toml: errors FAIL, warnings UNVERIFIED
   Worksheets every domain worksheet under design/ re-run through its checker; a table that no checker reads is UNVERIFIED
   Schematic  sch_tool.py check: the exported netlist against design/connections.toml
+  Electrical rules   KiCad's rule check (ERC) of the schematic, run now: errors FAIL. No KiCad or no .kicad_sch here: UNVERIFIED
   Board      pcb_tool.py check on design/board.toml: rule check, netlist, constraints, silkscreen. No KiCad here: UNVERIFIED
   Plan       design/plan.md tasks all done or ruled; ruling open items FAIL until closed. Only the task that says
              "Gate: release" may be open: it is the release itself
   Decisions  choices the agent logged in progress.md; UNVERIFIED until a named person reviews them
   Reviews    design/reviews/*.md: a Blocker or Major finding FAILs unless its Status is exactly one of closed, fixed, resolved,
-             waived, accepted, done (a date may follow; "by <name>" after waived and accepted). No sign-off row UNVERIFIED
+             waived, accepted, done (a date may follow; "by <name>" after waived and accepted). A sign-off that says rejected or
+             not approved FAILs until the same person signs again, further down; no sign-off row UNVERIFIED
   Changes    design/CHANGELOG.md has an entry for this revision
   Parts      design/parts.md exists; rows marked unverified/TBD/NRND/EOL are UNVERIFIED
-  Package    --package folder: Gerber, drill, BOM, placement present; hashes listed
+  Package    --package folder, read by package_check.py: files that are empty or cut off, and layers, outline, holes, parts and
+             placement that differ from the board or the parts list, FAIL
   Test       test/test-plan.md names every requirement ID of design/design.md; those it does not name UNVERIFIED
   Fixture    optional. design/design.md says yes, no or later: yes without design/fixture.toml UNVERIFIED, later is a reminder only
 A missing item is UNVERIFIED, never PASS. The tool never releases: the human decides on each
@@ -33,15 +36,18 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import design_check as dc  # noqa: E402
+import package_check  # noqa: E402
+import pcb_tool  # noqa: E402
 import plan_tool  # noqa: E402
 import rev_tool  # noqa: E402
-from worksheet import Sheet, count, exit_code  # noqa: E402
+from worksheet import BAD_INPUT, Sheet, count, exit_code  # noqa: E402
 
 # (glob under design/, checker script, label)
 WORKSHEETS = [
@@ -64,13 +70,8 @@ LESSER = re.compile(r'\W*(minor|question|note|info|observation)\b', re.I)       
 DATE = r'\d{4}-\d{2}-\d{2}'
 CLOSED = re.compile(rf'(closed|fixed|resolved|done|(waived|accepted)( by [\w .\'-]+?)?),?( (on )?{DATE})?', re.I)
 SIGNED = re.compile(r'(approved?|accept(ed)?|released|pass(ed)?)', re.I)
+REFUSED = re.compile(r'\b(not|never)\b.*\b(approv|accept|pass|releas)|\breject|\bdisapprov|\brefus|\bdeclin|\bdenied\b|^\W*(no|no.go|fail(ed)?)\W*$', re.I)
 NO_KICAD = re.compile(r'kicad-cli not found|no Python with the module pcbnew|needs 8 or newer')
-PKG_KINDS = {
-    'gerber': re.compile(r'\.(gbr|gtl|gbl|gto|gbo|gts|gbs|gko|gm1|g\d+)$|gerber', re.I),
-    'drill': re.compile(r'\.(drl|xln|exc)$|drill', re.I),
-    'bom': re.compile(r'bom.*\.(csv|xlsx?)$', re.I),
-    'placement': re.compile(r'(pos|pnp|placement|centroid|xy).*\.(csv|txt)$|\.pos$', re.I),
-}
 
 
 def run(cmd, cwd):
@@ -166,6 +167,16 @@ def gate_worksheets(root, a, s):
         s.row('Worksheets', 'none found', '', 'per design', None, 'no domain worksheets under design/: confirm none apply (tier T0/T1)')
 
 
+def board_of(root):
+    """The board file: the one the layout table names, else the only one in hw/; None if there is none."""
+    try:
+        f = root / tomllib.loads((root / 'design' / 'board.toml').read_text(encoding='utf-8'))['board']['file']
+        return f if f.exists() else None
+    except (OSError, ValueError, KeyError, TypeError):
+        found = sorted((root / 'hw').glob('*.kicad_pcb'))
+        return found[0] if len(found) == 1 else None
+
+
 def netlist_of(root):
     """The netlist that belongs to the schematic: the one the layout table names, else the only one in hw/."""
     board = root / 'design' / 'board.toml'
@@ -185,7 +196,32 @@ def gate_schematic(root, s):
         return
     code, out = run([str(HERE / 'sch_tool.py'), 'check', 'design/connections.toml', str(nets[0])], root)
     s.row('Schematic', last_line(out, 'FAIL') if code < 2 else 'check did not run', '', 'netlist equals the connection table', code == 0,
-          f'{nets[0].relative_to(root)}: export it again if the schematic changed since; ERC is separate' if code == 0 else out.strip()[:200])
+          f'{nets[0].relative_to(root)}: export it again if the schematic changed since' if code == 0 else out.strip()[:200])
+
+
+def gate_erc(root, s):
+    name, limit = 'Electrical rules', '0 errors in ERC'
+    nets = netlist_of(root)
+    named = [n.with_suffix('.kicad_sch') for n in nets if n.with_suffix('.kicad_sch').exists()]
+    roots = named or [f for f in sorted((root / 'hw').glob('*.kicad_sch')) if f.with_suffix('.kicad_pro').exists()] or sorted((root / 'hw').glob('*.kicad_sch'))
+    if len(roots) != 1:
+        s.missing(name, 'the top sheet, hw/<board>.kicad_sch' + (f' (found {len(roots)})' if roots else '') + ', or an ERC report from another tool, by hand')
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        report = Path(tmp) / 'erc.json'
+        try:
+            p = pcb_tool.kicad_cli('sch', 'erc', '--severity-all', '--format', 'json', '-o', str(report), str(roots[0]))
+            d = json.loads(report.read_text(encoding='utf-8'))
+        except pcb_tool.Bad as e:
+            s.row(name, 'not run', '', limit, None, str(e))
+            return
+        except (OSError, ValueError):
+            s.row(name, 'not run', '', limit, False, (p.stdout + p.stderr).strip()[-200:])
+            return
+    found = [v for sheet in d.get('sheets', []) for v in sheet.get('violations', []) if not v.get('excluded')]
+    errors, warnings = ([v for v in found if v['severity'] == k] for k in ('error', 'warning'))
+    s.row(name, f'{len(errors)} errors, {len(warnings)} warnings', '', limit, not errors,
+          '; '.join(f'{v["description"]}: {", ".join(i["description"] for i in v.get("items", []))}' for v in errors[:3])[:200] if errors else 'read the warnings once' if warnings else '')
 
 
 def gate_board(root, s):
@@ -240,7 +276,7 @@ def gate_reviews(root, s):
         return
     for f in files:
         rel = f.relative_to(root)
-        found, open_f, signs = 0, [], []
+        found, open_f, signs = 0, [], {}       # signs: the last row of each person counts
         for head, rows in dc.tables(re.sub(r'<!--.*?-->', '', f.read_text(encoding='utf-8'), flags=re.S).splitlines()):
             sev, status, decision = (dc.column(head, rf'^{w}$') for w in ('severity', 'status', 'decision'))
             if sev is not None:
@@ -250,13 +286,18 @@ def gate_reviews(root, s):
                     if any(r) and not LESSER.match(r[sev]) and not CLOSED.fullmatch(said):
                         open_f.append(f'{r[0]} {r[sev]}: status "{said}"')
             elif decision is not None and dc.column(head, r'date') is not None:
-                signs += [bool(SIGNED.fullmatch(r[decision].strip('* `')) and re.search(DATE, ' '.join(r))) for r in rows if any(r)]
+                for r in rows:
+                    if any(r):
+                        said = r[decision].strip('* `')
+                        signs[tuple(x.lower() for x in r[:2])] = (False if REFUSED.search(said) else True if SIGNED.fullmatch(said) and re.search(DATE, ' '.join(r)) else None, r)
         if open_f:
             s.row(f'Review {rel}', f'{len(open_f)} open', '', '0 open Blocker/Major', False,
                   '; '.join(open_f)[:200] + '. Closed is one word: closed, fixed, resolved, waived, accepted or done; details go in another column')
+        elif any(ok is False for ok, _ in signs.values()):
+            s.row(f'Review {rel}', 'rejected', '', 'signed', False, '; '.join(' '.join(r) for ok, r in signs.values() if ok is False)[:200])
         elif not found:
             s.row(f'Review {rel}', 'no findings table', '', '0 open Blocker/Major', None, 'needs the table of templates/review.md, with Severity and Status, even when it is empty')
-        elif not signs or not all(signs):
+        elif not signs or not all(ok for ok, _ in signs.values()):
             s.row(f'Review {rel}', 'no dated sign-off' if not signs else 'not approved by everyone', '', 'signed', None,
                   'each sign-off row needs a name, a date and the decision "approved"')
         else:
@@ -297,12 +338,13 @@ def gate_package(root, a, s):
     if not d.is_dir():
         s.row('Package', None, '', 'folder exists', False, f'{a.package} not found')
         return
-    files = [f for f in sorted(d.rglob('*')) if f.is_file()]
-    have = {k for k, rx in PKG_KINDS.items() for f in files if rx.search(f.name)}
-    missing = [k for k in PKG_KINDS if k not in have]
+    try:
+        files = package_check.check(d, s, board_of(root), root / (a.bom or 'bom.csv'))
+    except BAD_INPUT as e:
+        s.row('Package', None, '', 'readable', False, f'{type(e).__name__}: {e}'[:200])
+        return
     digest = hashlib.sha256(b''.join(hashlib.sha256(f.read_bytes()).digest() for f in files)).hexdigest()[:12]
-    s.row('Package', f'{len(files)} files, sha256 {digest}', '', 'gerber, drill, bom, placement', not missing,
-          ('missing: ' + ', '.join(missing)) if missing else 'record the hash in the release note')
+    s.row('Package hash', f'sha256 {digest}', '', note=f'{len(files)} files: record it in the release note')
 
 
 def gate_test(root, s):
@@ -352,7 +394,7 @@ def main(argv=None):
     ap.add_argument('--policy')
     ap.add_argument('--package')
     ap.add_argument('--json', action='store_true')
-    ap.add_argument('--checks-only', action='store_true', help='re-run the ledger, worksheet, schematic and board checks only')
+    ap.add_argument('--checks-only', action='store_true', help='re-run the ledger, worksheet, schematic, ERC and board checks only')
     a = ap.parse_args(argv)
     root = Path(a.root).resolve()
     if not root.is_dir():
@@ -370,6 +412,8 @@ def main(argv=None):
             gate_worksheets(root, a, s)
         if (root / 'design' / 'connections.toml').exists():
             gate_schematic(root, s)
+        if any((root / 'hw').glob('*.kicad_sch')):
+            gate_erc(root, s)
         if (root / 'design' / 'board.toml').exists():
             gate_board(root, s)
         for r in s.rows:
@@ -383,6 +427,7 @@ def main(argv=None):
     gate_ledger(root, a, s)
     gate_worksheets(root, a, s)
     gate_schematic(root, s)
+    gate_erc(root, s)
     gate_board(root, s)
     try:
         gate_plan(root, s)

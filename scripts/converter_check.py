@@ -10,6 +10,10 @@ UNVERIFIED, and so does a default used in its place (efficiency, inductor tolera
 and ringing). Every part names its source. A key that is not in the template is bad input.
 Exit code: 0 all PASS, 1 any FAIL, 2 bad input, 3 only UNVERIFIED rows left.
 
+First it asks whether the stage can work at all: the duty cycle at the lowest input, with the voltage lost in
+the switches and the inductor at full load, against what the controller can do (dmax, or toff_min). A buck whose input
+falls below its output, or a boost whose input rises above it, FAILs there and gets no sizing rows.
+
 Buck and boost are worked in continuous conduction. A flyback is worked in discontinuous conduction
 (mode = "dcm") or continuous (mode = "ccm"); its keys are in templates/converter-flyback.toml.
 
@@ -39,7 +43,7 @@ KEYS = {
     '': 'name topology mode vin vin_transient vout iout_max iout_min iout_pulse fsw efficiency',
     'spec': 'ripple_pp load_step load_step_dv',
     'source': 'i_max',
-    'controller': 'ton_min dmax skips_cycles ilim_peak_max ilim_peak_min ilim_valley_max cout_min cout_max',
+    'controller': 'ton_min toff_min dmax skips_cycles ilim_peak_max ilim_peak_min ilim_valley_max cout_min cout_max',
     'inductor': 'l tol isat isat_hot irms_rated',
     'transformer': 'lp tol ns_np isat_hot irms_rated l_leak c_switch_node',
     'switch': 'vds vds_corner v_spike v_clamp',
@@ -50,6 +54,86 @@ KEYS = {
     'loop': 'fc phase_margin_deg gain_margin_db',
     'losses': 'rds_ctrl_hot rds_sync_hot t_rise_fall t_fall qg v_drive v_body t_dead iq dcr_hot theta_ja ambient_max',
 }
+RANGES = {     # kinds of worksheet.UNITS; every other number has to be 0 or more
+    'share': 'efficiency controller.dmax cin.retention cout.retention inductor.tol transformer.tol',
+    'celsius': 'losses.ambient_max',
+    'henry': 'inductor.l transformer.lp transformer.l_leak',
+    'farad': 'cin.c cout.c controller.cout_min controller.cout_max transformer.c_switch_node',
+    'on-resistance': 'losses.rds_ctrl_hot losses.rds_sync_hot losses.dcr_hot cin.esr cout.esr',
+    'pulse': 'controller.ton_min controller.toff_min losses.t_rise_fall losses.t_fall losses.t_dead',
+    'switching': 'fsw',
+    'kelvin per watt': 'losses.theta_ja',
+    'any': 'loop.phase_margin_deg loop.gain_margin_db',        # below zero is a real result, and fails its limit
+}
+
+UNUSED = {      # keys of KEYS that this topology does not use: a limit given there would look checked, and is not
+    'buck': 'mode vin_transient iout_min source.i_max controller.skips_cycles transformer switch rectifier losses.t_fall',
+    'boost': 'mode vin_transient iout_min transformer switch rectifier losses.t_fall',
+    'flyback': 'iout_pulse source.i_max inductor controller.toff_min losses.rds_sync_hot losses.t_rise_fall '
+               'losses.qg losses.v_drive losses.v_body losses.t_dead losses.iq losses.dcr_hot',
+}
+
+
+def unused_rows(d, s):
+    given = [k for k in UNUSED[d['topology']].split() if (k in d if '.' not in k else k.split('.')[1] in d.get(k.split('.')[0], {}))]
+    if given:
+        s.missing('values that no row uses', f'another check, or removal: a {d["topology"]} is not tested against {", ".join(given)}')
+
+
+def duty_limit(d, fsw_max):
+    """(highest duty the controller guarantees, where it comes from), or (None, '')."""
+    ctl = d.get('controller', {})
+    found = []
+    if 'dmax' in ctl:
+        found.append((float(ctl['dmax']), 'controller.dmax'))
+    if 'toff_min' in ctl:
+        found.append((1 - float(ctl['toff_min']) * fsw_max, f'1 - toff_min x {fsw_max / 1e3:g} kHz'))
+    return min(found, default=(None, ''))
+
+
+def can_work(d, s, io):
+    """False if the stage cannot make its output at all: sizing it would only add rows that pass."""
+    vin_min, vin_max = rng(d['vin'])
+    vout, kind = float(d['vout']), d['topology']
+    lo = d.get('losses', {})
+    r_ctrl, r_sync, r_l = (float(lo.get(k, 0)) for k in ('rds_ctrl_hot', 'rds_sync_hot', 'dcr_hot'))
+    lacks = [f'losses.{k}' for k in ('rds_ctrl_hot', 'rds_sync_hot', 'dcr_hot') if k not in lo]
+    name = 'duty needed at Vin min, full load'
+    if kind == 'buck':
+        # volt-seconds: D (Vin - I Rctrl) = Vout + I Rl + (1 - D) I Rsync
+        top, bottom = vout + io * (r_l + r_sync), vin_min - io * (r_ctrl - r_sync)
+        duty = top / bottom if bottom > 0 else math.inf
+        s.row('input above output', vin_min, 'V at Vin min', f'> {vout:g} V out', vin_min > vout, 'a buck can only step down')
+        if vin_min <= vout:
+            return False
+        why = f'{io * (r_ctrl + r_l) * 1e3:.0f} mV lost in the switch and the inductor at {io:g} A'
+    else:
+        s.row('input below output', vin_max, 'V at Vin max', f'< {vout:g} V out', vin_max < vout,
+              'a boost can only step up: above this the input runs straight through to the output')
+        if vin_max >= vout:
+            return False
+        # with x = 1 - D and an inductor current of I / x: Vout x^2 - (Vin - I (Rsync - Rctrl)) x + I (Rl + Rctrl) = 0
+        b = vin_min - io * (r_sync - r_ctrl)
+        root = b * b - 4 * vout * io * (r_l + r_ctrl)
+        duty = 1 - (b + math.sqrt(root)) / (2 * vout) if b > 0 and root >= 0 else math.inf
+        why = f'with the losses in the switches and the inductor at {io:g} A out'
+    if not duty < 1:
+        s.row(name, None, '', '< 1', False, f'no duty cycle gives {vout:g} V from {vin_min:g} V: {why}')
+        return False
+    most, basis = duty_limit(d, rng(d['fsw'])[1])
+    if most is None:
+        s.missing(name, f'controller.dmax, the lowest guaranteed, or controller.toff_min, the longest minimum off-time ({duty:.3f} needed here' + (f', more with {", ".join(lacks)})' if lacks else ')'))
+    else:
+        ok = duty <= most
+        s.row(name, round(duty, 3), '', f'<= {most:.3f} ({basis})', worksheet.tri(ok, not lacks),
+              why + ('' if ok else ': the output falls out of regulation') + (f'; more than this, no {", ".join(lacks)}' if lacks else ''))
+    return True
+
+
+def limit_above_peak(d, s, ipk):
+    least = d.get('controller', {}).get('ilim_peak_min')
+    if least is not None:
+        s.row('current limit above the peak it must allow', float(least), 'A', f'>= {ipk:.2f} A', float(least) >= ipk, 'below it the full load is not reached')
 
 
 def assumed(d, s, eff_default):
@@ -119,6 +203,8 @@ def buck(d, s):
     vout, io = float(d['vout']), float(d['iout_max'])
     io_pk = float(d.get('iout_pulse', io))
     fsw, fsw_max = rng(d['fsw'])   # [min, max]: ripple, peak current and loop at min, on-time at max
+    if not can_work(d, s, io_pk):
+        return
     eff, L, Lmin = assumed(d, s, 0.9)
     dmin, dmax = vout / vin_max, min(vout / (vin_min * eff), 1.0)
     di_max = (vin_max - vout) * dmin / (Lmin * fsw)
@@ -127,6 +213,7 @@ def buck(d, s):
     ipk = io_pk + di_max / 2
     irms = math.sqrt(io ** 2 + di_max ** 2 / 12)
     inductor_rows(d, s, ipk, irms, di_max)
+    limit_above_peak(d, s, ipk)
     ton = dmin / fsw_max
     if 'ton_min' in d.get('controller', {}):
         tmin = float(d['controller']['ton_min'])
@@ -147,6 +234,8 @@ def boost(d, s):
     vout, io = float(d['vout']), float(d['iout_max'])
     io_pk = float(d.get('iout_pulse', io))
     fsw, fsw_max = rng(d['fsw'])
+    if not can_work(d, s, io_pk):
+        return
     eff, L, Lmin = assumed(d, s, 0.88)
     dmax = 1 - vin_min * eff / vout
     dmin = max(1 - vin_max / vout, 0.0)
@@ -166,6 +255,12 @@ def boost(d, s):
     ipk = iin + di_at_min / 2
     irms = math.sqrt((io * vout / (vin_min * eff)) ** 2 + di_at_min ** 2 / 12)
     inductor_rows(d, s, ipk, irms, di_at_min)
+    limit_above_peak(d, s, ipk)
+    if 'ton_min' in d.get('controller', {}):
+        ton, tmin, skips = (1 - vin_max / vout) / fsw_max, float(d['controller']['ton_min']), sourced(d['controller'], 'skips_cycles')
+        s.row('on-time at Vin max', round(ton * 1e9, 1), 'ns', None if skips else f'>= {P["ton_min_margin"]} x {tmin * 1e9:g} ns',
+              None if skips else ton >= P['ton_min_margin'] * tmin, f'below the minimum it skips cycles ({d["controller"]["skips_cycles"]})' if skips
+              else 'below it the output rises, unless the controller skips cycles: controller.skips_cycles = "<how>"')
     # in a boost the inductor ripple flows in Cin: RMS dI / sqrt(12), ripple dI / (8 fsw C)
     cin_rows(d, s, vin_max, di_max / math.sqrt(12), di_max / (8 * fsw))
     icout = io * math.sqrt(dmax / (1 - dmax))
@@ -438,13 +533,14 @@ def check(d):
         raise ValueError(f'topology {d["topology"]!r}: use {", ".join(kinds)}')
     s = Sheet()
     kinds[d['topology']](d, s)
+    unused_rows(d, s)
     s.sources([(k, d[k]) for k in ('controller', 'inductor', 'transformer', 'switch', 'rectifier', 'losses') if k in d]
               + [(f'{k} {c.get("name", i)}', c) for k in ('cin', 'cout') for i, c in enumerate(d.get(k, []), 1)])
     return s
 
 
 def main(argv=None):
-    return worksheet.run('converter_check', 'Converter worksheet', __doc__, KEYS, P, load_policy, check, argv)
+    return worksheet.run('converter_check', 'Converter worksheet', __doc__, KEYS, RANGES, P, load_policy, check, argv)
 
 
 if __name__ == '__main__':

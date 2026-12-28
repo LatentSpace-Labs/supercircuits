@@ -44,6 +44,12 @@ KEYS = {
     'filter': 'p_in v_in_min zout_peak l c r_damp',
     'emission': 'test freq source_dbuv source_evidence atten_db limit_dbuv',
 }
+RANGES = {     # kinds of worksheet.UNITS; every other number has to be 0 or more
+    'altitude': 'environment.altitude_m barrier.altitude_m',
+    'henry': 'filter.l',
+    'farad': 'filter.c',
+    'any': 'emission.source_dbuv emission.limit_dbuv emission.atten_db',
+}
 
 
 def altitude_factor(h):
@@ -219,7 +225,7 @@ def check(d):
 
 
 def main(argv=None):
-    return worksheet.run('hv_emc_check', 'HV and EMC worksheet', __doc__, KEYS, P, load_policy, check, argv)
+    return worksheet.run('hv_emc_check', 'HV and EMC worksheet', __doc__, KEYS, RANGES, P, load_policy, check, argv)
 
 
 if __name__ == '__main__':

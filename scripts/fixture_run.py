@@ -124,7 +124,7 @@ def main(argv=None):
         print('fixture_run: serial: letters, digits, dot, dash and underscore only', file=sys.stderr)
         return 2
     try:
-        d = worksheet.read(a.file, fixture_check.KEYS)
+        d = worksheet.read(a.file, fixture_check.KEYS, fixture_check.RANGES)
         fixture_check.P.update(fixture_check.load_policy(a.policy)[0])
         _, s = fixture_check.check(d, Path(a.file).resolve().parent)
         for st in d['step']:

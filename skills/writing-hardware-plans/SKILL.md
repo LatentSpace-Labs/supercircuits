@@ -54,7 +54,8 @@ Blocks: T9, T12
 ```
 Replace `<plugin>` with the real path. `Consumes:` and `Produces:` use exact ledger names, separated by
 semicolons: two tasks that spell a value differently have already disagreed. `Check:` is one
-command run from the project root; `plan_tool.py done` runs it itself. Put every limit in
+command run from the project root; `plan_tool.py done` runs it itself. Prefer the plugin's checkers: they run without a shell and without asking. A command
+of your own, such as `python3 analysis/tj.py`, runs only once the person has trusted this project (see Approval). Put every limit in
 `Verification:` that you can into that command: one it does not test has to be shown by hand. Only a sign-off or a research
 task has no `Check:`. `Expect: 0 FAIL` alone says that rows left UNVERIFIED (a standard nobody can open yet) may close the
 task, each named; write `0 FAIL, 0 UNVERIFIED` where that is not acceptable. Say in "Decisions ahead" which tasks need a
@@ -89,7 +90,9 @@ Save the plan and send one message:
 2. **Decisions ahead** they should look at, each with your recommendation and its cost if wrong. If the design says test fixture "later" or
    nothing, that is one of them: pads for it are free until placement. A yes adds its tasks; anything else adds none.
 3. Anything the plan revealed that differs from the design they approved.
-4. How to run it, with your pick:
+4. **Commands of the project's own**, if `plan_tool.py trust` lists any: say that they run on this computer. Their yes to the plan is
+   the yes to these; then `plan_tool.py trust --by "<name>"`. Never record it without that yes.
+5. How to run it, with your pick:
    - **With subagents** (running-plans-with-subagents): engineers in the background with a time budget, a fresh reviewer
      on the riskiest tasks and on the schematic, layout and whole. Best for a new board.
    - **In this session** (executing-hardware-plans): one engineer straight through and one fresh review

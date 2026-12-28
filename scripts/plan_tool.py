@@ -13,6 +13,7 @@ The last entry for a task is its state. Nothing is ever edited in place.
     python3 plan_tool.py start T5
     python3 plan_tool.py brief T5 [--out design/work/T5-brief.md]    (what a subagent needs for one task)
     python3 plan_tool.py check T5                   run the task's Check: and show the result; writes no state
+    python3 plan_tool.py trust --by "Priya"         commands of this project may run; without --by, list them
     python3 plan_tool.py done  T5                   run the task's Check: and record it, only if it passes
     python3 plan_tool.py done  T6 --evidence "footprint 0603 on J1, checked against drawing p.4"  (the limits its Check does not test)
     python3 plan_tool.py done  T7 --evidence "design/reviews/sch-revA.md -> 0 open, signed Priya 2026-01-05"
@@ -30,7 +31,12 @@ A decision is a choice the agent made among options that all meet the task's ver
 never changes a task's state, so it cannot release a failing task. Each one waits for a named
 person: `status` lists it and release_check.py flags it until `review` records accepted or changed.
 
-Check: is one shell command, run from the current folder (the project root). It passes when it exits
+Check: is one command, run from the current folder (the project root). The checkers of this plugin (one, or several joined
+with &&) run directly, always from this plugin's own scripts folder and without a shell, so nothing else can ride along.
+Any other command, such as the project's own analysis script, can do whatever your account can. It runs only
+after a person has seen the commands and trusted the project folder on this computer: `trust` lists them, `trust --by <name>` records it
+in ~/.config/supercircuits/trusted.json. Trust covers the folder, also commands and scripts added to it later. A project from somebody
+else is not trusted until then, whatever its own files say. A check passes when it exits
 0, prints no non-zero FAIL, ERROR or UNVERIFIED count, and its output contains the Expect: text if
 the task has one. A check may also end with exit 3, "0 FAIL, n UNVERIFIED": it passes when the plan said so
 (Expect: contains "0 FAIL") and done names every such row, one --unverified "row: why it is open, who closes it" each.
@@ -50,11 +56,20 @@ Python 3.11+, standard library only.
 """
 import argparse
 import datetime as dt
+import json
+import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
+HERE = Path(__file__).resolve().parent
+# The plugin's own checks: they read the project and print a verdict. The value is the subcommands that do only that.
+OWN = {**{f'{n}_check.py': None for n in ('analog', 'converter', 'design', 'gate_drive', 'hv_emc', 'interface', 'ledger', 'mcu', 'operation', 'package', 'pdn',
+                                          'protection', 'release', 'thermal')},
+       'kicad_netlist.py': None, 'doc_check.py': {'check'}, 'enclosure_check.py': {'check'}, 'fixture_check.py': {'access', 'check', 'points'},
+       'pcb_tool.py': {'check', 'lint', 'loop', 'sizes'}, 'sch_tool.py': {'check', 'lint'}, 'sch_doc.py': {'check'}}
 REQUIRED = ('Spec', 'Inputs', 'Output', 'Verification', 'Blocks')
 STOP_KINDS = {
     'verification': 'verification failed or came back UNVERIFIED',
@@ -239,17 +254,76 @@ def open_rows(text):
     return int(found[-1]) if found else 0
 
 
+def command(task):
+    cmd = task['fields'].get('Check', '').strip()
+    return cmd[1:-1] if len(cmd) > 1 and cmd[0] == cmd[-1] == '`' else cmd
+
+
+def own_steps(cmd):
+    """The command as argument lists if it is made of the plugin's own checks and nothing else, otherwise None."""
+    if re.search(r'[|;&<>$`\n\\*?(){}!#]', cmd.replace('<plugin>', '').replace('&&', ' ')):
+        return None
+    steps = []
+    for part in cmd.split('&&'):
+        try:
+            words = [os.path.expanduser(w) for w in shlex.split(part)]
+        except ValueError:
+            return None
+        if len(words) < 2 or not re.fullmatch(r'python(3(\.\d+)?)?(\.exe)?', words[0]):
+            return None
+        path = words[1].replace('<plugin>', str(HERE.parent))
+        name = Path(path).name
+        # an update moves the plugin, so a path that is gone still means its script; one that exists elsewhere is somebody else's file
+        if name not in OWN or Path(path).exists() and Path(path).resolve() != HERE / name:
+            return None
+        if any(w.startswith(('-o', '--o')) for w in words[2:]):        # writes a file; argparse takes --ou for --out too
+            return None
+        if OWN[name] and not (len(words) > 2 and (words[2] in OWN[name] or words[2].endswith('.toml'))):
+            return None
+        steps.append([sys.executable, str(HERE / name), *words[2:]])
+    return steps
+
+
+def trust_file():
+    base = os.environ.get('SUPERCIRCUITS_CONFIG') or Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'supercircuits'
+    return Path(base) / 'trusted.json'
+
+
+def project_of(plan):
+    folder = Path(plan).resolve().parent
+    return str(folder.parent if folder.name == 'design' else folder)
+
+
+def trusted():
+    try:
+        d = json.loads(trust_file().read_text(encoding='utf-8'))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def run_command(cmd):
+    """(exit code, output). && goes on after 0 only, as in a shell."""
+    steps, text = own_steps(cmd), ''
+    try:
+        if steps is None:
+            p = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=1800)
+            return p.returncode, p.stdout + p.stderr
+        for step in steps:
+            p = subprocess.run(step, capture_output=True, text=True, timeout=1800)
+            text += p.stdout + p.stderr
+            if p.returncode:
+                break
+        return p.returncode, text
+    except subprocess.TimeoutExpired:
+        return 124, text + 'timed out after 1800 s'
+
+
 def run_check(tasks, tid, workdir):
     """(passed, summary, output file). The tool runs the command, so a result cannot be typed in."""
     f = tasks[tid]['fields']
-    cmd = f['Check'].strip()
-    if len(cmd) > 1 and cmd[0] == cmd[-1] == '`':
-        cmd = cmd[1:-1]
-    try:
-        p = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=1800)
-        code, text = p.returncode, p.stdout + p.stderr
-    except subprocess.TimeoutExpired:
-        code, text = 124, 'timed out after 1800 s'
+    cmd = command(tasks[tid])
+    code, text = run_command(cmd)
     out = workdir / f'{tid}-check.txt'
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(f'$ {cmd}\n{text}\n[exit {code}]\n')
@@ -448,7 +522,7 @@ def today():
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('cmd', choices=['lint', 'status', 'start', 'done', 'stop', 'rule', 'decide', 'review', 'brief',
-                                     'scan', 'check', 'note', 'finish', 'replace', 'risk'])
+                                     'scan', 'check', 'note', 'finish', 'replace', 'risk', 'trust'])
     ap.add_argument('task', nargs='?')
     ap.add_argument('--plan', default='design/plan.md')
     ap.add_argument('--progress', default='design/progress.md')
@@ -488,6 +562,23 @@ def main(argv=None):
     if errs:
         print(f'plan has {len(errs)} lint error(s); run "plan_tool.py lint" and fix the plan first')
         return 1
+
+    if a.cmd == 'trust':
+        other = [(t, command(tasks[t])) for t in order if tasks[t]['fields'].get('Check') and own_steps(command(tasks[t])) is None]
+        for t, cmd in other:
+            print(f'{t:<5}{cmd}')
+        print(f'{len(other)} command(s) that are not the plugin\'s own checks')
+        if a.by is None:
+            print('Nothing was changed. After a person has seen them: trust --by <their name>')
+            return 0
+        if not named_person(a.by):
+            print('REFUSED  trust needs --by <person, not the agent>', file=sys.stderr)
+            return 2
+        f = trust_file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({**trusted(), project_of(a.plan): {'by': a.by, 'date': a.date or today()}}, indent=1) + '\n', encoding='utf-8')
+        print(f'{project_of(a.plan)} trusted by {a.by}, recorded in {f}')
+        return 0
 
     prog = Path(a.progress)
     log = prog.read_text() if prog.exists() else ''
@@ -549,6 +640,11 @@ def main(argv=None):
     row = {t: (s, n) for t, s, n in rows}[tid]
     title = tasks[tid]['title']
     verif = tasks[tid]['fields'].get('Verification', '')
+
+    if a.cmd in ('check', 'done') and tasks[tid]['fields'].get('Check') and own_steps(command(tasks[tid])) is None and project_of(a.plan) not in trusted():
+        print(f'REFUSED  {tid} runs a command that is not one of the plugin\'s own checks, and nobody has trusted this project on this computer:\n'
+              f'  {command(tasks[tid])}\nIt can do whatever your account can. Show the person the list from "plan_tool.py trust", then record their yes: trust --by <name>')
+        return 1
 
     if a.cmd == 'brief':
         if row[0] == 'waiting':

@@ -36,7 +36,7 @@ Produces: <ledger names; or none>
 Output: <files>
 Skill: <skill that does it>
 Verification: <number against a limit, or named sign-off>
-Check: <one command that exits 0 only when it passes; leave the line out for a sign-off or research>
+Check: <one command that exits 0 only when it passes, a checker of the plugin if there is one; leave the line out for a sign-off or research>
 Expect: <text the output must contain>
 If it fails: <what to try, in order>
 Blocks: <task IDs, or none>

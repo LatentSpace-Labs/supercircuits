@@ -23,7 +23,8 @@ this one for a short or tightly coupled plan, without a subagent tool, or when t
 2. Read the plan, `design/progress.md` and the last reports. Run `python3 <plugin>/scripts/plan_tool.py
    status` and paste it.
 3. **First time: scan for conflicts.** `plan_tool.py scan`, then read the plan once yourself for tasks that
-   contradict each other, the global constraints or the spec. Settle each before task 1: the spec wins over
+   contradict each other, the global constraints or the spec. `plan_tool.py trust` lists commands that are not the plugin's own: a plan
+   from somebody else runs them only after the person has seen that list and said yes (`trust --by "<name>"`). Settle each conflict before task 1: the spec wins over
    the plan. Record it with `decide`.
 4. **Resuming**: re-run the check of the last `done` task (`plan_tool.py check Tn`). If the files no longer
    support it, stop that task with `--kind input` before building on it.

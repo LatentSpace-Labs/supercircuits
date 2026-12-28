@@ -55,6 +55,12 @@ KEYS = {
     'part.life': 'hours at_c need_hours ripple_rise_k',
     'part.pulse': 'power zth',
 }
+RANGES = {     # kinds of worksheet.UNITS; every other number has to be 0 or more
+    'altitude': 'ambient.altitude_m',
+    'share': 'box.sun_absorbed part.derate.load',
+    'celsius': 'ambient.max_c box.touch_max_c plate.max_c plate.air_c part.tj_max part.air_max part.derate.full_to_c part.derate.max_c part.life.at_c',
+    'kelvin per watt': 'sink.rth board.k_w part.rth.k_w',
+}
 EMISSIVITY = {'painted': 0.9, 'powder coat': 0.9, 'anodised': 0.8, 'plastic': 0.9, 'bare aluminium': 0.1, 'bare steel': 0.25}
 CONDUCTIVITY = {'aluminium': 130.0, 'steel': 45.0, 'stainless': 15.0, 'plastic': 0.2}
 SB = 5.67e-8
@@ -374,12 +380,13 @@ def main(argv=None):
     ap.add_argument('--set', action='append', default=[], metavar='NAME.KEY=VALUE', help='try a value without changing the file')
     a = ap.parse_args(argv)
     try:
-        d = worksheet.read(a.file, KEYS)
+        d = worksheet.read(a.file, KEYS, RANGES)
         limits, pnote = load_policy(a.policy)
         P.update(limits)
         for text in a.set:
             change(d, text)
         worksheet.check_keys(d, KEYS)
+        worksheet.check_values(d, RANGES)
         s = Sheet()
         rows(d, s)
     except worksheet.BAD_INPUT as e:

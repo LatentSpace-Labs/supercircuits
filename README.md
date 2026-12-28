@@ -107,7 +107,7 @@ applies whenever reality and prediction disagree.
 .claude-plugin/        plugin.json, marketplace.json
 hooks/                 SessionStart hook: loads the starter skill in every session (SUPERCIRCUITS_OFF=1 turns it off)
 skills/<name>/         SKILL.md + references/ loaded on demand
-scripts/               worksheet.py (what all worksheet checkers share), ledger_check.py, converter_check.py, gate_drive_check.py, hv_emc_check.py, protection_check.py, analog_check.py, mcu_check.py, interface_check.py, pdn_check.py, operation_check.py, enclosure_check.py, thermal_check.py, fixture_check.py, fixture_run.py, plan_tool.py, design_check.py, release_check.py, rev_tool.py, hwcalc.py, kicad_netlist.py, sch_tool.py, sch_doc.py, pcb_tool.py (with pcb_kicad.py and pcb_copper.py), package_skills.py, doc_check.py, pcb_ledger.py, tests/
+scripts/               worksheet.py (what all worksheet checkers share), ledger_check.py, converter_check.py, gate_drive_check.py, hv_emc_check.py, protection_check.py, analog_check.py, mcu_check.py, interface_check.py, pdn_check.py, operation_check.py, enclosure_check.py, thermal_check.py, fixture_check.py, fixture_run.py, plan_tool.py, design_check.py, release_check.py, package_check.py, rev_tool.py, hwcalc.py, kicad_netlist.py, sch_tool.py, sch_doc.py, pcb_tool.py (with pcb_kicad.py and pcb_copper.py), package_skills.py, doc_check.py, pcb_ledger.py, tests/
 templates/             policy, design, spec, ledger, plan, review, changelog, release, test plan, debug log
 examples/fan-controller/ made-up board: BOM, model, ledger, policy with two planted mismatches
 examples/relay-node/   made-up board: a layout table for pcb_tool.py
@@ -148,9 +148,10 @@ python3 scripts/thermal_check.py design/thermal.toml --policy design/policy.toml
 python3 scripts/fixture_check.py points hw/board.kicad_pcb          # where a probe can reach each net
 python3 scripts/fixture_check.py access|check|draw design/fixture.toml --policy design/policy.toml [-o test/fixture] [--json]
 python3 scripts/fixture_run.py design/fixture.toml --serial <n> [--simulate]
-python3 scripts/plan_tool.py lint|scan|status|start|brief|check|done|note|stop|replace|decide|rule|review|finish [T<n>|D<n>] ...
+python3 scripts/plan_tool.py lint|scan|status|start|brief|check|done|note|stop|replace|decide|rule|review|finish|trust [T<n>|D<n>] ...
 python3 scripts/release_check.py --root . --checks-only          # starting check
 python3 scripts/release_check.py --root . --rev <x> --package <fab folder> [--json]
+python3 scripts/package_check.py <fab folder> --board hw/<board>.kicad_pcb --bom bom.csv [--json]
 python3 scripts/rev_tool.py save|list|diff|restore <rev> ...      # revisions as folders, without git
 python3 scripts/hwcalc.py parallel|divider|lc|rc|ringing|tj|overshoot|ipc2221|units ...
 python3 scripts/kicad_netlist.py board.net check|bom|nets [-o out]

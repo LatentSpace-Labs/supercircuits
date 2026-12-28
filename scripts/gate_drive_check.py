@@ -55,6 +55,14 @@ KEYS = {
     'measure': 'scope_bw probe_bw current_bw',
     'fault': 'hw_on_time_limit',
 }
+RANGES = {     # kinds of worksheet.UNITS; every other number has to be 0 or more
+    'share': 'bootstrap.retention pulse.c_retention pulse.i_droop_max pulse.charger_eff load.max_duty',
+    'henry': 'gate.l_gate gate.l_cs pulse.l_loop',
+    'farad': 'device.ciss device.cgd bootstrap.c pulse.c_bank',
+    'pulse': 'device.t_turnoff driver.prop_mismatch_max switching.t_edge switching.t_dead switching.t_on_max switching.t_off_min '
+             'pulse.t_pulse pulse.t_switch pulse.t_rise_max load.max_pulse_width',
+    'any': 'device.vgs_abs_min driver.v_off',
+}
 
 
 def overshoot(r, l, c):
@@ -342,7 +350,7 @@ def check(d):
 
 
 def main(argv=None):
-    return worksheet.run('gate_drive_check', 'Gate drive worksheet', __doc__, KEYS, P, load_policy, check, argv)
+    return worksheet.run('gate_drive_check', 'Gate drive worksheet', __doc__, KEYS, RANGES, P, load_policy, check, argv)
 
 
 if __name__ == '__main__':

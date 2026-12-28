@@ -39,6 +39,11 @@ KEYS = {
     'tia': 'name rf cf c_in gbw bw_req fs',
     'range': 'name full_scale bits signal_min resolution_req_pct',
 }
+RANGES = {     # kinds of worksheet.UNITS; every other number has to be 0 or more
+    'percent': 'range.resolution_req_pct',
+    'farad': 'sar_drive.c sar_drive.c_sample tia.cf tia.c_in',
+    'pulse': 'sar_drive.t_acq',
+}
 
 
 def budget_rows(d, s):
@@ -164,7 +169,7 @@ def check(d):
 
 
 def main(argv=None):
-    return worksheet.run('analog_check', 'Analog worksheet', __doc__, KEYS, P, load_policy, check, argv)
+    return worksheet.run('analog_check', 'Analog worksheet', __doc__, KEYS, RANGES, P, load_policy, check, argv)
 
 
 if __name__ == '__main__':

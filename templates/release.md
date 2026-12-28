@@ -13,6 +13,7 @@ Verdict: <NOT READY | READY ONLY WITH NAMED EXCEPTIONS | READY>
 | Parts | | |
 | Worksheets and analyses | | |
 | Schematic | | |
+| Electrical rules | | |
 | Board | | |
 | Plan | | |
 | Decisions | | |
