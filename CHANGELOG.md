@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.33.1
+Scenarios S66 to S76 run for the first time, with and without the skills: [results](evals/results/2026-12-28-s66-s76-opus-5.6.md).
+- `kicad_netlist.py bom` has a `Rating` column. Before, tolerance and dielectric were lost once they had moved from the value to `rating`.
+  The parts list of the schematic document has the same column instead of calling it a description.
+- `sch_tool.py`: a supply is labelled "from J.." only if `[board] driven` lists it. A connector that takes the supply is no longer its source.
+- The design hand-over tells the person what is proposed about a test fixture, not only the document.
+- `evals/setup.sh` builds the workspaces of S66 to S76.
+
+What existing projects will see: one more column in a parts list made with `bom`, and parts with different ratings on separate lines.
+
 ## 0.33.0
 Ready for engineers who have never seen the project.
 - **README** opens with a mistake that the checker catches, shows what to ask for, and says what the plugin does not do.

@@ -607,7 +607,7 @@ def goes_to(t, blocks, syms):
             if types[r].get(p) in ('output', 'power_out'):
                 return r
         if draw.is_power(net, board):
-            for kind in ('L', 'F', 'FB', 'J'):
+            for kind in ('L', 'F', 'FB', *(['J'] if net in board.get('driven', []) else [])):     # any other connector takes the supply
                 for r, _ in nodes:
                     if re.fullmatch(kind + r'\d+', r):
                         return r

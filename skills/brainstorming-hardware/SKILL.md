@@ -153,7 +153,7 @@ fixes yet.
 ## Design approval
 Hand over the design in one message: what it is and why this approach; the decisions of section 1 with your recommendation
 for each; anything that changed since they picked, including what you had told them wrong; which estimates miss or graze a limit; what
-you could not verify; the link. Ask what is wrong and whether they approve it. After their yes, run
+you could not verify; the `Test fixture` proposal in one line, if you have not said it yet; the link. Ask what is wrong and whether they approve it. After their yes, run
 `design_check.py design/design.md --approve --by "<name>"`. It ties the approval to the limits, the approach, the areas, the decisions and
 `policy.toml` as they are now; changing one of them later voids it. Never run it without that yes.
 

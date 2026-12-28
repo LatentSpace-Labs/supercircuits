@@ -1,0 +1,112 @@
+# Pulse stage rev A - every layout decision. Millimetres from the top left corner.
+[board]
+file = "hw/pulse-stage.kicad_pcb"
+netlist = "hw/pulse-stage.net"
+connections = "design/connections.toml"
+title = "Pulse stage"
+rev = "A"
+date = "2026-12"
+outline = [66, 34]
+layers = 4
+copper_oz = 1
+thickness = 1.6
+[fab]
+source = "design/fab.md, read 2026-12-15"
+track = 0.1
+gap = 0.1
+via = 0.45
+drill = 0.2
+ring = 0.125
+edge = 0.3
+hole_to_hole = 0.5
+silk_line = 0.15
+silk_height = 1.0
+silk_gap = 0.15
+[classes.Default]
+track = 0.25
+gap = 0.2
+via = 0.6
+drill = 0.3
+
+[place]
+J1 = { edge = "left", along = 17, rot = 270 }
+C1 = { at = [19, 8], rot = 90 }
+C2 = { at = [23, 8], rot = 90 }
+C3 = { at = [19, 24], rot = 270 }
+C4 = { at = [23, 24], rot = 270 }
+R1 = { at = [28.5, 11], rot = 0 }
+R2 = { at = [28.5, 14], rot = 0 }
+R3 = { at = [28.5, 17], rot = 0 }
+R4 = { at = [28.5, 20], rot = 0 }
+J2 = { at = [35, 15], rot = 0 }
+Q1 = { at = [44, 16], rot = 180 }
+U1 = { at = [51.5, 19], rot = 180 }
+R5 = { at = [50.5, 22.5], rot = 180 }
+C5 = { at = [51.5, 15], rot = 180 }
+R6 = { at = [51.5, 26], rot = 0 }
+J3 = { at = [58, 13], rot = 0 }
+
+[[near]]
+part = "C2"
+pin = "R1.1"
+max_mm = 9
+why = "LC-1 bank next to the ballast"
+[[near]]
+part = "R2"
+pin = "J2.1"
+max_mm = 7
+why = "LC-2 ballast to the laser"
+[[near]]
+part = "J2"
+pin = "Q1.2"
+max_mm = 8
+why = "LC-3 laser to the switch"
+[[near]]
+part = "R5"
+pin = "Q1.1"
+max_mm = 8
+why = "LC-4 gate loop"
+[[near]]
+part = "C5"
+pin = "U1.1"
+max_mm = 6
+why = "LC-5 driver supply"
+
+[[zone]]
+net = "VBANK"
+layers = ["F.Cu"]
+box = [12, 9.6, 27.6, 22.4]
+solid = true
+priority = 2
+[[zone]]
+net = "LASER_A"
+layers = ["F.Cu"]
+box = [29.2, 9.6, 36.1, 22.4]
+solid = true
+priority = 2
+[[zone]]
+net = "LASER_K"
+layers = ["F.Cu"]
+box = [33.5, 15, 42.5, 19.5]
+solid = true
+priority = 3
+[[zone]]
+net = "GND"
+layers = ["In1.Cu"]                    # return of the pulse current, under the bank and the ballast
+box = [0.5, 0.5, 37, 33.5]
+stitch = 5
+[[zone]]
+net = "GND"
+layers = ["B.Cu"]
+stitch = 8
+[[zone]]
+net = "+5V"
+layers = ["In2.Cu"]
+box = [46, 8, 65.5, 30]
+
+[labels]
+J1 = { 1 = "62V", 2 = "GND" }
+J2 = { 1 = "A", 2 = "K" }
+J3 = { 1 = "+5V", 2 = "TRIG", 3 = "GND" }
+[silk]
+legend = ["PULSE STAGE", "REV A  2026-12", "S/N ________"]

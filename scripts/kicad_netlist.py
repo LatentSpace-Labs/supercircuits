@@ -116,7 +116,7 @@ def load(path):
         rec = {'ref': ref, 'value': scalar(comp, 'value'), 'footprint': scalar(comp, 'footprint'),
                'mpn': next((fields[k] for k in MPN_FIELDS if fields.get(k)), '') or next((props[k] for k in MPN_FIELDS if props.get(k)), ''),
                'manufacturer': next((fields[k] for k in MFR_FIELDS if fields.get(k)), '') or next((props[k] for k in MFR_FIELDS if props.get(k)), ''),
-               'description': desc, 'dnp': dnp}
+               'rating': fields.get('rating', '') or props.get('rating', ''), 'description': desc, 'dnp': dnp}
         if ref in comps:
             dup.append(ref)
         comps[ref] = rec
@@ -137,13 +137,13 @@ def bom_csv(comps):
     for c in sorted(comps.values(), key=lambda c: ref_key(c['ref'])):
         if c['ref'].startswith('#') or (VIRTUAL_REF.match(c['ref']) and not c['mpn']):
             continue                      # power symbols; test pads, holes, fiducials that are board features
-        k = (c['value'], c['mpn'], c['manufacturer'], c['footprint'], c['dnp'], c['description'])
+        k = (c['value'], c['rating'], c['mpn'], c['manufacturer'], c['footprint'], c['dnp'], c['description'])
         groups.setdefault(k, []).append(c['ref'])
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator='\n')
-    w.writerow(['Reference', 'Quantity', 'Value', 'Manufacturer', 'Manufacturer Part Number', 'Footprint', 'Description'])
-    for (value, mpn, mfr, fp, dnp, desc), refs in groups.items():
-        w.writerow([','.join(refs), len(refs), value + (' DNP' if dnp else ''), mfr, mpn, fp, desc])
+    w.writerow(['Reference', 'Quantity', 'Value', 'Rating', 'Manufacturer', 'Manufacturer Part Number', 'Footprint', 'Description'])
+    for (value, rating, mpn, mfr, fp, dnp, desc), refs in groups.items():
+        w.writerow([','.join(refs), len(refs), value + (' DNP' if dnp else ''), rating, mfr, mpn, fp, desc])
     return buf.getvalue()
 
 

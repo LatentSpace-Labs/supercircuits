@@ -1,0 +1,25 @@
+* Charger front end, switched model of the buck stage, open loop, for start-up and load step (T6)
+.param vin=9 fsw=400k per={1/fsw} duty=0.585
+V1 in 0 {vin}
+Vg g 0 PULSE(0 5 0 1n 1n {duty*per} {per})
+S1 in sw g 0 swhi
+Eg2 gn 0 g 0 -1
+S2 sw 0 gn 0 swlo
+Rs sw s1 100
+Cs s1 0 100p
+L1 sw l1 10u
+Rl l1 out 21m
+C1 out c1 65u
+Rc c1 0 1.5m
+Iload out 0 PWL(0 0.5 180m 0.5 180.005m 2.5 190m 2.5 190.005m 0.5 200m 0.5)
+.model swhi SW(Ron=75m Roff=1Meg Vt=2.5 Vh=0.1)
+.model swlo SW(Ron=45m Roff=1Meg Vt=-2.5 Vh=0.1)
+.tran 0.25n 200m 0 0.25n uic
+.control
+run
+meas tran vmin MIN v(out) from=180m to=190m
+meas tran vmax MAX v(out) from=190m to=200m
+meas tran ripple PP v(out) from=170m to=170.01m
+quit
+.endc
+.end

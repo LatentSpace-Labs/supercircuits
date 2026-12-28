@@ -83,6 +83,11 @@ class KicadNetlistTest(unittest.TestCase):
         self.assertEqual(len(net_err), 1)                     # 4 x 0.1 = 0.025 vs 0.02 intended
         self.assertIn('0.025', net_err[0])
 
+    def test_the_rating_stays_in_the_parts_list(self):
+        c = {'value': '100nF', 'mpn': '', 'manufacturer': '', 'footprint': 'C', 'dnp': False, 'description': ''}
+        rows = list(csv.DictReader(io.StringIO(kn.bom_csv({r: {**c, 'ref': r, 'rating': x} for r, x in (('C1', 'X7R 50 V'), ('C2', 'X7R 50 V'), ('C3', 'X7R 16 V'))}))))
+        self.assertEqual([(r['Reference'], r['Rating']) for r in rows], [('C1,C2', 'X7R 50 V'), ('C3', 'X7R 16 V')])
+
     def test_bad_input(self):
         with tempfile.TemporaryDirectory() as t:
             p = Path(t) / 'x.net'

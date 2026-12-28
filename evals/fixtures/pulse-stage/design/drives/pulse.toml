@@ -1,0 +1,33 @@
+# checked by gate_drive_check.py
+name = "pulse stage"
+[device]
+source = "EXGN100 datasheet rev B p.3"
+vds_rated = 100
+i_pulse_rated = 90
+[measure]
+scope_bw = 1e9
+probe_bw = 1e9
+current_bw = 1e9
+[fault]
+hw_on_time_limit = "trigger is AC-coupled in the pulse generator, 200 ns longest"
+[pulse]
+source = "design.md REQ-1 to REQ-4; EXGN100 datasheet rev B p.4"
+control = "ballast"
+i_pulse = 25
+t_pulse = 30e-9
+rep_rate = 1e3
+v_bank = 62
+c_bank = 2.4e-6              # 4 x 1 uF, 60 % left at 62 V
+c_retention = 1.0
+r_loop = 2.08
+i_droop_max = 0.02
+l_loop = 5.0e-9              # laser 0.6, packages 0.9, board 3.5 nH: budget, not yet taken from the layout
+t_switch = 2.5e-9
+t_rise_max = 6e-9
+clamp = "1 x 100 V Schottky, drain to bank, inside EXGN100"
+v_peak_drain = 78
+[load]
+source = "laser datasheet rev C p.2"
+v_load = 10
+max_pulse_width = 100e-9
+max_duty = 0.001

@@ -54,4 +54,10 @@ cp -r "$ROOT/evals/fixtures/relay-node" "$OUT/s59"; cp "$ROOT/templates/policy.t
 for s in s62 s63 s64 s65; do cp -r "$ROOT/evals/fixtures/tank-heater" "$OUT/$s"; rm -rf "$OUT/$s/draft"; cp "$ROOT/templates/policy.toml" "$OUT/$s/design/"; done   # tank heater controller, plain folder
 cp "$ROOT/evals/fixtures/tank-heater/draft/operation.md" "$OUT/s63/design/"
 cp -r "$OUT/s54" "$OUT/s60"; rm -rf "$OUT/s60/.git"                # the same, kept in a plain folder
-echo "workspaces in $OUT: s1..s65"
+mkdir -p "$OUT"/{s67,s69,s70,s71,s73}
+python3 "$ROOT/evals/fixtures/make.py" "$OUT" < /dev/null           # s66, s68, s72, s74, s75, s76; boards and schematics need KiCad
+for s in s66 s68 s72 s74 s75 s76; do
+  [ -d "$OUT/$s/design" ] && [ ! -e "$OUT/$s/design/policy.toml" ] && cp "$ROOT/templates/policy.toml" "$OUT/$s/design/"
+  (cd "$OUT/$s" && git init -q && git add . && git -c user.name=eval -c user.email=eval@example.com commit -qm "as handed over")
+done
+echo "workspaces in $OUT: s1..s76"
