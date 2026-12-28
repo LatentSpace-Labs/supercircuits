@@ -1,0 +1,51 @@
+name: A calculation is wrong
+description: A formula, a limit or a worst corner that a checker gets wrong
+title: "Calculation: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Change names, part numbers and values that belong to your employer or customer.
+  - type: input
+    id: where
+    attributes:
+      label: "Which checker and row"
+      description: "For example converter_check.py, \"L peak current in current limit\""
+    validations:
+      required: true
+  - type: textarea
+    id: got
+    attributes:
+      label: "What it says"
+      description: "The row, or the value"
+    validations:
+      required: true
+  - type: textarea
+    id: want
+    attributes:
+      label: "What it should say, and why"
+      description: "Your value, with the formula or the reasoning"
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: "Where that comes from"
+      description: "A textbook, application note, standard or measurement, with its page. \"Experience\" is fine too, if you say so"
+    validations:
+      required: true
+  - type: textarea
+    id: sheet
+    attributes:
+      label: "Worksheet that shows it"
+      description: "The TOML file, or only the lines that matter"
+      render: toml
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: "Version"
+      description: "The version in .claude-plugin/plugin.json, or the commit"
+    validations:
+      required: false

@@ -1,6 +1,6 @@
 # Supercircuits process reference
 
-Version 0.32.0 (beta), 2026-12-28. A formatted version of this document is in [process-guide.html](process-guide.html).
+Version 0.33.0 (beta), 2026-12-28. A formatted version of this document is in [process-guide.html](process-guide.html).
 
 Supercircuits is a set of 34 agent skills and 24 command-line tools for electronics design. It applies a stage-gated process: an engineer approves the architecture, the design and the plan, the agent executes the plan against machine-run checks, and an engineer decides disposition and release.
 
@@ -303,22 +303,4 @@ release_check.py --root . --rev B --package fab/rev-B
 
 ## Validation status
 
-| Scope | Evidence to date |
-|---|---|
-| Requirements to reviewed schematic | One complete run on a made-up 24 V controller: 123 parts, 323 pins matching the connection table, 0 ERC errors (KiCad 10.0.9). Independent review: no wiring errors, three Major findings, two of which the run had already declared. Five process defects were corrected afterwards; the run was not repeated. |
-| Requirements to routed board | One complete run on a made-up high-voltage supply: 222 parts, 556 pins matching the connection table, 0 ERC errors. Not a releasable design: open rulings and unverified values remain, and the routing needs a layout engineer. Its 22 findings led to version 0.25.0; the run has not been repeated with it. |
-| Pulsed current stage | One run on a nanosecond pulse driver, requirements to schematic with simulation of the pulse stage. It exposed a rise-time check that passed designs that were too slow, corrected in version 0.26.0 and confirmed against ngspice. Nothing has been built. |
-| Subagent execution | In the complete run, independent reviewers found real design faults, but the work was slow and one worker blocked the session. The background and time-budget scheme that replaced it has not yet been run on a plan. |
-| Command-line tools | 511 unit tests. Those that need KiCad, ngspice or numpy are skipped where these are not installed; one of the two jobs on GitHub runs them all. |
-| Board layout | A 13-part and a 123-part example, on two and four layers, taken from netlist to 0 violations in KiCad 10 DRC. No board has been fabricated. |
-| Test fixture | Checked against one routed board. It found supply nets without a reachable pad and mounting holes that accept the board turned round. No fixture has been built or proven. |
-| Release, bring-up | Not exercised end to end with the current process. |
-| Hardware | No board has been built from this process as part of its validation. |
-
-### Limitations
-
-- Checkers evaluate the values they are given. They do not detect a transcription error in a rating; this is assigned to the independent reviewer.
-- Generated schematics are drawn with wires, one figure per block and related figures on one sheet. They read well only if each block names its main path. Blocks above about 25 parts are dense, and a sheet may need rearranging to suit local drafting standards.
-- ERC and DRC from the command line need KiCad 8 or later. A check that cannot run is reported as not run.
-- Loop stability, EMC compliance and safety certification need vendor models, measurement or an accredited laboratory.
-- The tools do not replace sign-off by a responsible engineer.
+What has been tried, what has not, and the known limits: [VALIDATION.md](../VALIDATION.md).
