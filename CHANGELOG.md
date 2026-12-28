@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.33.0
+Ready for engineers who have never seen the project.
+- **README** opens with a mistake that the checker catches, shows what to ask for, and says what the plugin does not do.
+- **[VALIDATION.md](VALIDATION.md)**: what has been tried and what has not, in one place. **[ROADMAP.md](ROADMAP.md)**: what comes next.
+- **Contributing without code**: forms for a wrong calculation, a missed fault and a benchmark case. [SECURITY.md](SECURITY.md) says what the
+  scripts may run and how to report a problem in private.
+- **Releases**: every version gets a GitHub release with its notes, and the newest one the skill zips for claude.ai.
+
+What existing projects will see: nothing changes in the checkers or skills.
+
 ## 0.32.0
 The records of a design stay connected: a number, the report behind it, the approval and the task can no longer drift apart unseen.
 - **Worksheets read the ledger.** `vout = "L:Vout_3v3"` takes the value from `design/ledger.toml`; a name that is not there is an error. A value that
@@ -66,6 +76,6 @@ Schematics that read better, after an experienced engineer compared ours with a 
 
 ## 0.28.0
 First public version, a beta: 34 skills, the checker scripts, templates, examples and evals. What has been tried and what has not is in
-[docs/PROCESS.md](docs/PROCESS.md#validation-status).
+[VALIDATION.md](VALIDATION.md).
 
 Earlier versions were internal. Eval results and the process guide name them where a result belongs to one.

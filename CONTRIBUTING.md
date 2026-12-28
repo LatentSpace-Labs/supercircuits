@@ -1,4 +1,16 @@
-# Changing a skill
+# Contributing
+
+## Without code
+The checks are only as good as the engineers who have argued with them. Three forms, five minutes each:
+- [**A calculation is wrong**](https://github.com/LatentSpace-Labs/supercircuits/issues/new?template=wrong-calculation.yml): a formula, a limit or a corner that a checker gets wrong.
+- [**It missed a fault**](https://github.com/LatentSpace-Labs/supercircuits/issues/new?template=missed-fault.yml): something passed that cannot work. The most valuable report there is.
+- [**A test case**](https://github.com/LatentSpace-Labs/supercircuits/issues/new?template=benchmark-case.yml): a small circuit with a known fault that every version should catch.
+
+Issues are public. Change names, part numbers and values that belong to your employer or customer; the fault has to survive, not the design.
+Checkers you may want to start with: `scripts/converter_check.py` and `scripts/gate_drive_check.py`. The formulas are in the open, with
+the reason beside them.
+
+## Changing a skill
 
 1. Write or pick a scenario in `evals/scenarios.md` that shows the problem (the agent skips a
    check, or a check is wrong). Run it without your change and record what happens.

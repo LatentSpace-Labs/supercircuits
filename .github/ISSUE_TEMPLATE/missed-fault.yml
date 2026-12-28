@@ -1,0 +1,47 @@
+name: It missed a fault
+description: Something passed, or was called done, that cannot work or is not safe
+title: "Missed: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Change names, part numbers and values that belong to your employer or customer.
+  - type: textarea
+    id: circuit
+    attributes:
+      label: "The circuit"
+      description: "What it is meant to do, with the voltages and currents that matter"
+    validations:
+      required: true
+  - type: textarea
+    id: fault
+    attributes:
+      label: "What is wrong with it"
+      description: "What would happen on the bench"
+    validations:
+      required: true
+  - type: dropdown
+    id: who
+    attributes:
+      label: "What missed it"
+      options:
+        - A checker script showed PASS
+        - The release check showed READY
+        - The agent said it was fine
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: "Files or conversation that show it"
+      description: "A worksheet, a netlist, or what you asked and what it answered"
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: "Version"
+      description: "The version in .claude-plugin/plugin.json, or the commit"
+    validations:
+      required: false

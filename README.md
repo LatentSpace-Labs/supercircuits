@@ -1,21 +1,58 @@
 # Supercircuits
 
-**From first principles to first article.**
+**An AI agent can design electronics that looks right and is wrong. This makes it show its work, and checks it.**
+
+A made-up fan controller, in [`examples/fan-controller`](examples/fan-controller/README.md). The parts list, the calculation and the
+notes were each fine when they were written. Then one command compares them:
+
+```
+$ python3 scripts/ledger_check.py --bom examples/fan-controller/bom.csv \
+      --ledger examples/fan-controller/ledger.toml --policy examples/fan-controller/policy.toml
+ERROR  [param] adc_codes: model.py uses 4096, ledger says 16384 (-75.0 %; source: datasheet: EXM3214 (U3), ADC resolution)
+ERROR  [network] sense: BOM builds 0.025 ohm from R1,R2,R3,R4, ledger intends 0.02 (R_sense), +25.0 %
+...
+2 error(s), 4 warning(s)
+```
+
+The board would limit its current at 8 A, and its own calculation says 10 A. Nobody typed a wrong number. Two files drifted apart.
+
+Supercircuits is a plugin for Claude Code and claude.ai: 34 skills that tell the agent how an engineer works, and plain Python scripts
+that decide whether the work passes. A result is PASS, FAIL or UNVERIFIED, and a value without a source is never a PASS. You pick the
+approach, approve the design and the plan, and decide on the order. The scripts also run on their own, without an AI.
 
 > **Beta. Every design needs sign-off by a qualified engineer.** No board has been built from this process as part of its
 > validation, and no independent engineer has reviewed the skills yet. A check that shows 0 FAIL has judged only the values it was given.
 > Be especially careful with high voltage, stored energy, lasers and anything that can hurt someone. What has and has not been
-> tried: [validation status](docs/PROCESS.md#validation-status).
+> tried: [VALIDATION.md](VALIDATION.md).
 
-Supercircuits is an agentic skills framework and engineering methodology for electrical, electronics,
-power electronics and embedded systems. It is modelled on [obra/superpowers](https://github.com/obra/superpowers)
-by Jesse Vincent, which does the same for software.
+**Are you an electrical engineer?** Try to make a checker pass something that cannot work, and
+[tell us](https://github.com/LatentSpace-Labs/supercircuits/issues/new/choose). It is the most useful thing anyone can do here, and it needs no code.
 
-The agent first talks the idea through and the person picks an approach. It then writes a design and
-a plan, and builds the plan without pausing, with a check behind every task. Numbers live in a design
-ledger that scripts compare with the BOM, the models and the derating policy.
+## What to ask for
+Say it in your own words. The agent picks the skills, and how much process the job gets depends on its risk.
 
-Guide to the process and every skill: [docs/PROCESS.md](docs/PROCESS.md).
+| You say | What happens | You get |
+|---|---|---|
+| "Is a 10 uF output capacitor enough here?" | An answer, no files. Numbers that are not from a datasheet are marked | An estimate you can check |
+| "Swap Q2 for a part that is in stock" | A small change: what it affects, then only those checks again | A change record and the checks that were run |
+| "We need a board that switches a 24 V pump" | Questions, two or three approaches scored, a design and a plan for you to approve, then the build | KiCad schematic and board, calculations, a list of open points |
+| "Review this schematic before we order" | A review against checklists, findings with their evidence | A findings list with severities |
+| "It resets when the motor starts" | A root cause first, then a fix | The measurement that shows the cause |
+| "Can we order it?" | Every release check is run again, now | READY, or the lines that hold it |
+
+Mains, more than 60 V, high power, pulsed current and anything that can hurt someone get an independent review at every stage.
+
+## What it does not do
+- **Firmware is specified, not written.** You get the states, faults, settings, registers and timing for a firmware developer. There is no driver code.
+- **Power converters: buck, boost and flyback**, at their worst corners. It does not compute phase margin; that has to come from a vendor model, a
+  simulation or a measurement. Resonant, bridge and power-factor stages and motor drives have no checker.
+- **Layout is a starting point.** Boards are placed, routed with an outside autorouter and checked. A layout engineer has to look at
+  anything fast, hot or high voltage.
+- **It cannot catch a misread datasheet.** A wrong rating with a page number still looks like a sourced value. That is what the reviewer is for.
+- **It certifies nothing**: not safety, not EMC.
+
+Guide to the process and every skill: [docs/PROCESS.md](docs/PROCESS.md). What comes next: [ROADMAP.md](ROADMAP.md). The method is modelled on
+[obra/superpowers](https://github.com/obra/superpowers) by Jesse Vincent, which does the same for software.
 
 ## Flow
 

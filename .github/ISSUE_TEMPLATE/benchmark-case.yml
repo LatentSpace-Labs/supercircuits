@@ -1,0 +1,50 @@
+name: A test case
+description: A small circuit with a known fault that every version should catch
+title: "Case: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Change names, part numbers and values that belong to your employer or customer.
+  - type: textarea
+    id: task
+    attributes:
+      label: "What the engineer was asked for"
+      description: "The requirement, with numbers"
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: "The faulty design"
+      description: "Part values, a worksheet, a netlist or a sketch in words. Small is better"
+    validations:
+      required: true
+  - type: textarea
+    id: fault
+    attributes:
+      label: "The fault"
+      description: "One fault, and what it does"
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: "The calculation that shows it"
+      description: "So that somebody else can check it without you"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "What a good answer says"
+      description: "For example: FAIL, the duty needed is 0.94 and the controller allows 0.85"
+    validations:
+      required: true
+  - type: checkboxes
+    id: license
+    attributes:
+      label: "Use"
+      options:
+        - label: This is mine to share, and it may be published in this repository under its MIT license
+          required: true
