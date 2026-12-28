@@ -2,7 +2,8 @@
 
 Status: draft | approved by <name> on <date>, run with <subagents | this session>
 <!-- Lint: plan_tool.py lint. Conflicts: plan_tool.py scan. Progress goes in design/progress.md through
-plan_tool.py, never by editing this file. -->
+plan_tool.py, never by editing this file. The release is not a task; if this plan has one all the same, it
+says "Gate: release", and every other task must be done before the release check passes. -->
 
 **Goal:** <one sentence, from the design's why>
 **Approach:** <the picked approach, two or three sentences>

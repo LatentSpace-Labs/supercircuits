@@ -7,7 +7,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
 import thermal_check as tc  # noqa: E402
-from converter_check import Sheet  # noqa: E402
+from worksheet import Sheet  # noqa: E402
 
 ROOT = HERE.parent.parent
 TEMPLATE = ROOT / 'templates' / 'thermal.toml'

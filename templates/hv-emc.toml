@@ -38,6 +38,7 @@ viorm = 1500
 viotm = 6000
 package_creepage = 8.0
 rated_grade = "reinforced"
+source = "PLACEHOLDER: MPN, datasheet revision or certificate number"
 
 [[string]]                         # series resistors across a high voltage
 name = "bus sense top"

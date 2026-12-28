@@ -12,8 +12,8 @@ You are not given the designer's notes on purpose.
 Do:
 1. Run or read the automated check results.
 2. Work through every checklist item. For each IC, open its datasheet and check every pin.
-3. Report findings as: ID, severity (Blocker / Major / Minor / Question), ref or net,
-   evidence (datasheet page or file and line), proposed fix.
+3. Report findings as a table with the columns of `templates/review.md`: ID, severity (Blocker / Major / Minor / Question), ref or net,
+   evidence (datasheet page or file and line), proposed fix, owner (blank), status (open).
 4. List what you could not check and why.
 
 Do not fix anything. Do not soften findings. "Looks fine" is not an answer to a checklist item.

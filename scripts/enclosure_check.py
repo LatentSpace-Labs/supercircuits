@@ -23,12 +23,14 @@ until the check is all PASS.
 Exit code: 0 all PASS, 1 any FAIL, 2 bad input, 3 only UNVERIFIED rows left.
 Python 3.11+, standard library only.
 """
-import argparse, json, math, sys, tomllib
+import argparse, math, sys, tomllib
+from functools import partial
 from html import escape
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from converter_check import Sheet, render  # noqa: E402
+import worksheet  # noqa: E402
+from worksheet import Sheet, sourced, tri  # noqa: E402
 
 DEFAULTS = {  # also in templates/policy.toml [enclosure]
     'air_gap': 1.0,            # mm left between anything and anything after all tolerances
@@ -36,32 +38,25 @@ DEFAULTS = {  # also in templates/policy.toml [enclosure]
     'bond_above_v': 60.0,      # a metal box with more than this inside needs a bonding point, on the lid too
 }
 P = dict(DEFAULTS)
-PLACEHOLDER = ('placeholder', 'tbd', 'memory', 'from memory', 'typical', 'assum', 'estimate', 'guess', 'proposed')
+load_policy = partial(worksheet.load_policy, section='enclosure', defaults=DEFAULTS)
+KEYS = {
+    '': 'name open',
+    'required': 'ip',
+    'box': 'inside wall material finish ip max_volts bond_box bond_lid',
+    'tolerance': 'box board hole',
+    'board': 'at size standoff thickness leads holes file',
+    'part': 'ref at size side height height_tol through touches fixing',
+    'post': 'name at size to_z',
+    'live': 'name to volts distance tolerance need insulation',
+    'cable': 'ref to room',
+    'opening': 'name kind face at over z d size nut_d part_d depth mates ip cable_d clamps',
+}
 FACES = {'lid': (0, 1), 'back': (0, 1), 'left': (1, 2), 'right': (1, 2), 'top': (0, 2), 'bottom': (0, 2)}
 MIRRORED = {'back', 'right', 'top'}     # seen from outside, the first axis runs from right to left
 
 
-def sourced(x, key='source'):
-    src = str(x.get(key, '')).strip().lower()
-    return bool(src) and not src.startswith(PLACEHOLDER)
-
-
-def load_policy(path):
-    p = dict(DEFAULTS)
-    if not path:
-        return p, 'defaults (no policy file)'
-    data = tomllib.loads(Path(path).read_text())
-    p.update({k: v for k, v in data.get('enclosure', {}).items() if k in DEFAULTS})
-    return p, f'{path}'
-
-
 def least(have, need):
     return have >= need - 1e-9
-
-
-def tri(ok, *known):
-    """PASS only when it fits and every value behind it has a source."""
-    return False if not ok else (True if all(known) else None)
 
 
 class Box:
@@ -108,8 +103,9 @@ def claim(o):
 def fit_rows(x, s):
     d, known = x.d, (sourced(x.d['box']), sourced(x.d['board']))
     need = x.tol['box'] + x.tol['board'] + P['air_gap']
-    if 'tolerance' not in d:
-        s.missing('tolerances', '[tolerance] box, board, hole: without them every gap below is the nominal one')
+    lacks = [k for k in ('box', 'board', 'hole') if k not in d.get('tolerance', {})]
+    if lacks:
+        s.missing('tolerances', f'[tolerance] {", ".join(lacks)}: without them every gap below is the nominal one')
     overhang = {}
     for p in x.parts.values():
         a = x.span(p)
@@ -123,7 +119,7 @@ def fit_rows(x, s):
         s.row(f'board to {side} wall', round(g - out, 2), 'mm', f'>= {0 if touches else need:g}', tri(least(g - out, 0 if touches else need), *known),
               '; '.join(n for n in (f'{ref} stands {out:g} mm over the edge' if ref else '', 'a part is fixed to this wall' if touches else '') if n))
     s.row('underside of the board to the floor', round(x.floor - float(d['board'].get('leads', 0)), 2), 'mm', f'>= {need:g}',
-          tri(least(x.floor - float(d['board'].get('leads', 0)), need), *known), f'standoff {x.floor:g}, leads {d["board"].get("leads", 0):g}; voltages need more: [[live]]')
+          tri(least(x.floor - float(d['board'].get('leads', 0)), need), 'leads' in d['board'], *known), f'standoff {x.floor:g}, leads {d["board"].get("leads", "not given: board.leads")}; voltages need more: [[live]]')
     if not x.parts:
         s.missing('height', '[[part]] for the tallest parts and everything at an edge')
     for p in x.parts.values():
@@ -172,7 +168,7 @@ def voltage_rows(x, s):
         for what in ('bond_box', 'bond_lid'):
             t = str(box.get(what, '')).strip()
             s.row({'bond_box': 'box bonded to earth', 'bond_lid': 'lid bonded to earth'}[what], t or None, '', 'a named joint',
-                  None if t.lower().startswith(PLACEHOLDER) else bool(t), 'lid screws through paint or a gasket are not a bond')
+                  (True if sourced(box, what) else None) if t else False, 'lid screws through paint or a gasket are not a bond')
 
 
 def ip_digits(v):
@@ -379,7 +375,6 @@ def dxf(x, face, ok, title):
 
 
 def main(argv=None):
-    global P
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('what', choices=['check', 'draw'])
     ap.add_argument('file')
@@ -391,12 +386,13 @@ def main(argv=None):
         argv.insert(0, 'check')
     a = ap.parse_args(argv)
     try:
-        d = tomllib.loads(Path(a.file).read_text())
-        P, pnote = load_policy(a.policy)
+        d = worksheet.read(a.file, KEYS)
+        limits, pnote = load_policy(a.policy)
+        P.update(limits)
         x, s = check(d, Path(a.file).resolve().parent)
         title = d.get('name', Path(a.file).stem)
-        text, c = render(title, s, pnote)
-        code = 1 if c['FAIL'] else (3 if c['UNVERIFIED'] else 0)
+        text, c = worksheet.render('Enclosure', 'enclosure_check', title, s, pnote)
+        code = worksheet.exit_code(c)
         if a.what == 'draw':
             out = Path(a.out)
             out.mkdir(parents=True, exist_ok=True)
@@ -407,11 +403,9 @@ def main(argv=None):
                     print(f'{out / face}.svg and .dxf')
             print(f'enclosure_check: {c["FAIL"]} FAIL, {c["UNVERIFIED"]} UNVERIFIED' + ('' if code == 0 else ': every sheet says NOT FOR MANUFACTURE'))
             return code
-    except (KeyError, ValueError, TypeError, IndexError, tomllib.TOMLDecodeError, FileNotFoundError) as e:
-        print(f'enclosure_check: bad input: {e!r}', file=sys.stderr)
-        return 2
-    text = text.replace('# Converter worksheet:', '# Enclosure:').replace('converter_check:', 'enclosure_check:')
-    print(json.dumps({'rows': s.rows, 'counts': c}, indent=1) if a.json else text)
+    except worksheet.BAD_INPUT as e:
+        return worksheet.bad_input('enclosure_check', e)
+    print(worksheet.as_json(s, c) if a.json else text)
     return code
 
 

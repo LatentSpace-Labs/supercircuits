@@ -11,7 +11,7 @@ import enclosure_check as ec  # noqa: E402
 
 ROOT = HERE.parent.parent
 TEMPLATE = ROOT / 'templates' / 'enclosure.toml'
-SOURCED = TEMPLATE.read_text().replace('PLACEHOLDER: ', '').replace('open = [', 'answered = [')
+SOURCED = TEMPLATE.read_text().replace('PLACEHOLDER: ', '').replace('open = [', 'open_note = [')
 BASE = tomllib.loads(SOURCED)
 
 

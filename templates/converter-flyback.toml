@@ -19,6 +19,7 @@ load_step = 0.25
 load_step_dv = 0.6
 
 [transformer]
+source = "PLACEHOLDER: MPN, datasheet revision and page"
 lp = 12e-6                   # primary inductance
 tol = 0.1
 ns_np = 0.8                  # secondary turns / primary turns; stacked secondaries counted together
@@ -28,6 +29,7 @@ l_leak = 0.24e-6             # leakage seen from the primary, secondaries shorte
 c_switch_node = 150e-12      # primary + secondary x (Ns/Np)^2 + switch Coss
 
 [controller]
+source = "PLACEHOLDER: MPN, datasheet revision and page"
 dmax = 0.48                  # lowest guaranteed maximum duty
 ton_min = 200e-9             # longest minimum on-time, blanking included
 ilim_peak_max = 4.6
@@ -35,12 +37,14 @@ ilim_peak_min = 3.6          # datasheet minimum: full power must still fit unde
 skips_cycles = "yes, below 1.0 V at COMP"     # leave out if it cannot
 
 [switch]
+source = "PLACEHOLDER: MPN, datasheet revision and page"
 vds = 150                    # at 25 C
 vds_corner = 138             # at the coldest operating temperature: breakdown falls when cold
 v_spike = 35                 # from the clamp design or a simulation
 v_clamp = 50                 # clamp voltage across the primary
 
 [rectifier]
+source = "PLACEHOLDER: MPN, datasheet revision and page"
 vrrm = 100
 vrrm_corner = 100
 vf = 0.6
@@ -57,6 +61,7 @@ c = 10e-6
 v_rated = 50
 retention = 0.5
 irms_rated = 3.0
+source = "PLACEHOLDER: MPN, datasheet revision and page"
 
 [[cout]]
 name = "22u 25V X7R 1210"
@@ -65,6 +70,7 @@ c = 22e-6
 v_rated = 25
 retention = 0.7
 esr = 0.004
+source = "PLACEHOLDER: MPN, datasheet revision and page"
 
 [loop]
 fc = 8e3
@@ -72,6 +78,7 @@ fc = 8e3
 # margin_source = "simulation: analysis/reports/iso12-loop.md"
 
 [losses]
+source = "PLACEHOLDER: MPN, datasheet revision and page"
 rds_ctrl_hot = 0.12
 t_fall = 20e-9
 theta_ja = 45

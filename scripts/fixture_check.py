@@ -20,14 +20,15 @@ whether a limit catches the fault it is meant for, or whether the fixture was wi
 Exit code: 0 all PASS, 1 any FAIL, 2 bad input, 3 only UNVERIFIED rows left.
 Python 3.11+, standard library only.
 """
-import argparse, csv, json, math, sys, tomllib
+import argparse, csv, math, sys
+from functools import partial
 from fnmatch import fnmatch
 from html import escape
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from converter_check import Sheet, render  # noqa: E402
-from enclosure_check import sourced, tri  # noqa: E402
+import worksheet  # noqa: E402
+from worksheet import Sheet, sourced, tri  # noqa: E402
 from kicad_netlist import child, children, parse_sexpr  # noqa: E402
 
 DEFAULTS = {  # also in templates/policy.toml [fixture]
@@ -45,15 +46,22 @@ DEFAULTS = {  # also in templates/policy.toml [fixture]
     'interlock_v': 60.0,       # above this in the fixture: interlocked cover
 }
 P = dict(DEFAULTS)
-
-
-def load_policy(path):
-    p = dict(DEFAULTS)
-    if not path:
-        return p, 'defaults (no policy file)'
-    data = tomllib.loads(Path(path).read_text(encoding='utf-8'))
-    p.update({k: v for k, v in data.get('fixture', {}).items() if k in DEFAULTS})
-    return p, f'{path}'
+load_policy = partial(worksheet.load_policy, section='fixture', defaults=DEFAULTS)
+KEYS = {
+    '': 'name rev board open',
+    'fixture': 'side ground keyed gap gap_tol below clamp_n board_thickness seconds_max',
+    'probe_type.*': 'tip body hole pitch stands travel working force amps wobble',
+    'pin': 'at d hole_tol',
+    'probe': 'net at nth type amps volts count wire to',
+    'cable': 'ref net',
+    'fast': 'net instead',
+    'support': 'on at d',
+    'safety': 'max_volts interlock discharge stop',
+    'supply': 'net volts limit_a',
+    'instrument': 'name visa timeout off',
+    'step': 'name kind net nets do wait read ask by scale expect limits unit error seconds finds covers go_on',
+    'proven': 'by date record',
+}
 
 
 # ---- the board ------------------------------------------------------------------------------------------------
@@ -256,8 +264,7 @@ def pin_rows(x, s, pins):
 
 
 def d_key(d):
-    k = str(d['fixture'].get('keyed', '')).strip()
-    return '' if k.lower().startswith(('placeholder', 'tbd')) else k
+    return str(d['fixture']['keyed']).strip() if sourced(d['fixture'], 'keyed') else ''
 
 
 def target_rows(x, s, p, play):
@@ -369,7 +376,7 @@ def safety_rows(x, s):
 
     def named(key, what, why):
         t = str(saf.get(key, '')).strip()
-        s.row(what, t[:60] or None, '', 'named', None if not t or t.lower().startswith(('placeholder', 'tbd')) else True, why)
+        s.row(what, t[:60] or None, '', 'named', True if sourced(saf, key) else None, why)
     if not sup:
         s.missing('supplies', '[[supply]] net, volts, limit_a')
     for v in sup:
@@ -541,7 +548,6 @@ def draw(x, out, ok):
 
 
 def main(argv=None):
-    global P
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('what', choices=['points', 'access', 'check', 'draw'])
     ap.add_argument('file')
@@ -556,20 +562,20 @@ def main(argv=None):
         if a.what == 'points':
             print(points(a.file))
             return 0
-        d = tomllib.loads(Path(a.file).read_text(encoding='utf-8'))
-        P, pnote = load_policy(a.policy)
+        d = worksheet.read(a.file, KEYS)
+        limits, pnote = load_policy(a.policy)
+        P.update(limits)
         x, s = check(d, Path(a.file).resolve().parent, a.what == 'access')
-        text, c = render(d.get('name', Path(a.file).stem), s, pnote)
-        code = 1 if c['FAIL'] else (3 if c['UNVERIFIED'] else 0)
+        title = 'Test fixture, board access' if a.what == 'access' else 'Test fixture'
+        text, c = worksheet.render(title, 'fixture_check', d.get('name', Path(a.file).stem), s, pnote)
+        code = worksheet.exit_code(c)
         if a.what == 'draw':
             done = draw(x, Path(a.out), code == 0)
             print(f'{a.out}: {", ".join(done)}\nfixture_check: {c["FAIL"]} FAIL, {c["UNVERIFIED"]} UNVERIFIED' + ('' if code == 0 else ': every sheet says NOT FOR MANUFACTURE'))
             return code
-    except (KeyError, ValueError, TypeError, IndexError, FileNotFoundError) as e:
-        print(f'fixture_check: bad input: {e!r}', file=sys.stderr)
-        return 2
-    text = text.replace('# Converter worksheet:', '# Test fixture, board access:' if a.what == 'access' else '# Test fixture:').replace('converter_check:', 'fixture_check:')
-    print(json.dumps({'rows': s.rows, 'counts': c}, indent=1) if a.json else text)
+    except worksheet.BAD_INPUT as e:
+        return worksheet.bad_input('fixture_check', e)
+    print(worksheet.as_json(s, c) if a.json else text)
     return code
 
 

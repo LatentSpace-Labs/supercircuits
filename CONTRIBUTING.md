@@ -15,4 +15,6 @@
    Other keys break claude.ai uploads.
 6. Script changes need a unit test in `scripts/tests/`. `test_skills.py` checks the skill files: run it after
    any wording change.
+   A worksheet checker takes its rows, sources, key names, policy and command line from `scripts/worksheet.py`. A new
+   key goes into its `KEYS` and its template; a missing value makes the row UNVERIFIED, never 0.
 7. Bump the version in `.claude-plugin/plugin.json` and note the change in CHANGELOG.md.

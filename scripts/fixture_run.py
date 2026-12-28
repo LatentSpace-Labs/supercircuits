@@ -14,12 +14,13 @@ The program is no safety device: interlock, emergency stop and current limits mu
 Exit code: 0 board passed, 1 board failed, 2 test not run or broken off (the board is neither).
 Python 3.11+; a real run also needs pyvisa.
 """
-import argparse, csv, math, re, sys, time, tomllib
+import argparse, csv, math, re, sys, time
 from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import fixture_check  # noqa: E402
+import worksheet  # noqa: E402
 
 
 class Simulated:
@@ -123,8 +124,8 @@ def main(argv=None):
         print('fixture_run: serial: letters, digits, dot, dash and underscore only', file=sys.stderr)
         return 2
     try:
-        d = tomllib.loads(Path(a.file).read_text(encoding='utf-8'))
-        fixture_check.P, _ = fixture_check.load_policy(a.policy)
+        d = worksheet.read(a.file, fixture_check.KEYS)
+        fixture_check.P.update(fixture_check.load_policy(a.policy)[0])
         _, s = fixture_check.check(d, Path(a.file).resolve().parent)
         for st in d['step']:
             if 'read' in st and ('limits' not in st or a.simulate and 'expect' not in st):
@@ -133,9 +134,8 @@ def main(argv=None):
         lost = used - {t['name'] for t in d.get('instrument', [])}
         if lost:
             raise ValueError(f'no [[instrument]] named {", ".join(sorted(lost))}')
-    except (KeyError, ValueError, TypeError, IndexError, FileNotFoundError) as e:
-        print(f'fixture_run: bad input: {e!r}', file=sys.stderr)
-        return 2
+    except worksheet.BAD_INPUT as e:
+        return worksheet.bad_input('fixture_run', e)
     left = [r['row'] for r in s.rows if r['status'] in ('FAIL', 'UNVERIFIED')]
     proven = d.get('proven', {})
     why = ([f'{len(left)} rows of fixture_check.py not passed'] if left else []) + ([] if all(proven.get(k) for k in ('by', 'date', 'record')) else ['fixture not proven with a good and a bad board'])

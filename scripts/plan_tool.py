@@ -2,7 +2,8 @@
 
 The plan is design/plan.md: one `### T<n> - <title>` heading per task, followed by
 `Key: value` lines (Spec, Inputs, Output, Verification, Blocks; optional Check, Expect, Consumes,
-Produces, Skill, Owner / reviewer).
+Produces, Skill, Owner / reviewer). The one task that is the release itself, if the plan has it, also says
+`Gate: release`: release_check.py lets only that task be open.
 Progress is design/progress.md, append-only: one `## T<n> - <state> - <date>` entry per event.
 The last entry for a task is its state. Nothing is ever edited in place.
 
@@ -110,6 +111,11 @@ def predecessors(tasks):
     return pred
 
 
+def release_tasks(tasks):
+    """The task that is the release itself: marked in the plan, never guessed from its title."""
+    return [t for t, v in tasks.items() if v['fields'].get('Gate', '').strip().lower() == 'release']
+
+
 def lint(tasks, order):
     errs = []
     if not tasks:
@@ -121,6 +127,8 @@ def lint(tasks, order):
         for key in REQUIRED:
             if not f.get(key):
                 errs.append(f'{where}: missing "{key}:"')
+        if f.get('Gate') and tid not in release_tasks(tasks):
+            errs.append(f'{where}: "Gate: {f["Gate"]}" is not known; the only one is "Gate: release"')
         v = f.get('Verification', '')
         if v and (VAGUE.match(v) or not CRITERION.search(v)):
             errs.append(f'{where}: verification "{v}" has no pass criterion (a number, a limit, a count or a script that must pass)')
@@ -129,6 +137,8 @@ def lint(tasks, order):
                 errs.append(f'{where}: blocks unknown task {b}')
             if b == tid:
                 errs.append(f'{where}: blocks itself')
+    if len(release_tasks(tasks)) > 1:
+        errs.append(f'more than one task says "Gate: release": {", ".join(release_tasks(tasks))}')
     # cycle check (Kahn)
     pred = predecessors(tasks)
     indeg = {t: len(p) for t, p in pred.items()}
