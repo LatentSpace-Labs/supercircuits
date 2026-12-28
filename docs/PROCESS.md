@@ -1,6 +1,6 @@
 # Supercircuits process reference
 
-Version 0.31.0 (beta), 2026-12-28. A formatted version of this document is in [process-guide.html](process-guide.html).
+Version 0.32.0 (beta), 2026-12-28. A formatted version of this document is in [process-guide.html](process-guide.html).
 
 Supercircuits is a set of 34 agent skills and 24 command-line tools for electronics design. It applies a stage-gated process: an engineer approves the architecture, the design and the plan, the agent executes the plan against machine-run checks, and an engineer decides disposition and release.
 
@@ -18,7 +18,7 @@ Hexagons are approvals by an engineer. Between G3 and G4 the agent works without
 |---|---|---|---|---|
 | 1. Requirements and concept | brainstorming-hardware | Request, existing designs, constraints | Candidate architectures scored against the driving requirements, with a recommendation | An architecture has been selected (G1) |
 | 2. Design definition | brainstorming-hardware | Selected architecture | `design/design.md` | Every requirement has an ID, a limit, a rationale and a verification method; `design_check.py`: 0 FAIL; cold-read review closed (T2, T3); design approved (G2) |
-| 3. Planning | writing-hardware-plans | Approved design | `design/plan.md` | `plan_tool.py lint`: 0 errors; `scan`: 0 conflicts; plan and execution mode approved (G3) |
+| 3. Planning | writing-hardware-plans | Approved design | `design/plan.md` | `plan_tool.py lint`: 0 errors, no requirement without a task; `scan`: 0 conflicts; plan and execution mode approved (G3) |
 | 4. Execution | starting-design-work, running-plans-with-subagents or executing-hardware-plans, domain skills | Approved plan | Parts, worksheets, analyses, schematic, layout constraints, board and review records | Every task done, ruled, replaced or held; final independent review closed; disposition chosen (G4) |
 | 5. Release | releasing-for-fabrication | Saved revision, fabrication package | `design/release-<rev>.md` | `release_check.py`: 0 FAIL; each UNVERIFIED line evidenced or accepted by a named person (G5) |
 | 6. Bring-up and test | planning-bringup-and-test | Assembled boards, test plan | `test/` records, measured against predicted | Every requirement verified by test has a recorded result |
@@ -127,13 +127,16 @@ Tiers are relative to the models available in the environment.
 
 ## Verification tools
 
-Each domain worksheet is a TOML file evaluated by a dedicated checker at worst-case corners against `design/policy.toml`. Input values need a cited source. A missing value is never taken as zero: its row is UNVERIFIED, and so is a default used in its place. A key that the checker does not read is rejected with the nearest known name, so a misspelled value cannot drop out of a result. A value that is not possible, such as a negative current or an efficiency above 1, is rejected too. The tools require Python 3.11 or later and no third-party packages.
+Each domain worksheet is a TOML file evaluated by a dedicated checker at worst-case corners against `design/policy.toml`. Input values need a cited source. A missing value is never taken as zero: its row is UNVERIFIED, and so is a default used in its place. A key that the checker does not read is rejected with the nearest known name, so a misspelled value cannot drop out of a result. A value that is not possible, such as a negative current or an efficiency above 1, is rejected too. A project file named as a source has to exist, hold the value and be no older than its recorded inputs. The tools require Python 3.11 or later and no third-party packages.
 
 | Result | Meaning |
 |---|---|
 | PASS | Every input is sourced and the limit is met at the worst corner. |
 | FAIL | The limit is not met. The task cannot be completed. |
 | UNVERIFIED | An input is missing or has no source, or the tool could not run. It is not a pass. |
+| STALE | The report behind a value is older than its inputs. Run the analysis again. |
+| WAIVED | A named person accepted this row at the value it has. It opens again when the value or limit changes. |
+| NOT APPLICABLE | The design says why this area does not apply. |
 
 | Tool | Input | Evaluates | Outside its scope |
 |---|---|---|---|
@@ -150,15 +153,16 @@ Each domain worksheet is a TOML file evaluated by a dedicated checker at worst-c
 | `thermal_check.py` | `design/thermal.toml` | Heat balance, sealed box, baseplate, shared board or open air; junction, module derating, capacitor life and touch temperature at the highest ambient | Local hot spots on the board |
 | `fixture_check.py` | `design/fixture.toml`, KiCad board | Optional test fixture. Probe access per net and side, pad size against position errors, spacing, tooling holes and keying; stroke, clamp force, board bending estimate, probe current, safety provisions, step order and limits against measuring error; draws probe and press plates | Part heights; whether a limit catches its fault; measured strain |
 | `fixture_run.py` | `design/fixture.toml` | Executes the test steps on one board through PyVISA, or simulated; switches supplies off however the run ends; one record per run | Correctness of instrument commands. Not a safety device |
-| `design_check.py` | `design/design.md` | Completeness for approval: sections by tier, a limit, rationale and verification method per requirement, approaches scored against requirements, owner and consequence per decision, undefined IDs | Whether a rationale or estimate is correct |
+| `design_check.py` | `design/design.md` | Completeness for approval: sections by tier, a limit, rationale and verification method per requirement, approaches scored against requirements, owner and consequence per decision, engineering areas settled, undefined IDs; ties an approval to what was approved | Whether a rationale or estimate is correct |
 | `ledger_check.py` | `design/ledger.toml`, BOM | BOM consistency, networks, shared values, derating against policy | Whether a source was read correctly |
+| `evidence.py` | Reports, ledger | Records what a report was made from; shows which reports are older than their inputs | Whether the analysis is right |
 | `kicad_netlist.py` | KiCad netlist | Shorted and single-node nets, duplicate references, missing MPNs; exports the BOM | Circuit function |
 | `sch_tool.py` | `design/connections.toml` | Generates the KiCad schematic, one wired sheet with notes per block; compares its netlist with the connection table pin by pin | Whether the table matches the datasheet |
 | `sch_doc.py` | `docs/schematic.md` | Builds the schematic document (HTML and PDF): sheets with notes, sequences, timing diagrams, states, faults, results, bench list; checks sections, designators and the stated basis of each diagram | Whether an explanation is correct |
 | `pcb_tool.py` | `design/board.toml` | Generates the KiCad board: outline, fab rules, placement, copper, silkscreen; runs an external autorouter; checks the finished board against KiCad DRC, the netlist, the distance constraints, the inductance of fast loops, track widths and the silkscreen rules | Footprint against the part drawing, connector orientation, placement quality, zone necks |
 | `rev_tool.py` | Project folder | Saves revisions and steps as folders with checksums; compares and restores them. For projects without git | Merging two people's edits |
 | `doc_check.py` | `docs/*.md` | Citation tags and values against the specification, ledger and reports | Prose |
-| `release_check.py` | Whole project | Revision, design approval, ledger, worksheets, schematic and board against their tables, KiCad's electrical rules check, plan, decisions, reviews, changes, parts, package, requirement IDs named in the test plan | Fab notes, stackup |
+| `release_check.py` | Whole project | Revision, design approval unchanged since, ledger, worksheets, engineering areas, schematic and board against their tables, KiCad's electrical rules check, plan, decisions, reviews, changes, parts, package, requirement IDs named in the test plan | Fab notes, stackup |
 | `package_check.py` | Fabrication folder, KiCad board, BOM | Gerber, drill, parts and placement files are readable; layers, outline, hole count and parts equal the board and the BOM | Copper shapes; the fab's own rules |
 
 ## Skill reference
@@ -305,7 +309,7 @@ release_check.py --root . --rev B --package fab/rev-B
 | Requirements to routed board | One complete run on a made-up high-voltage supply: 222 parts, 556 pins matching the connection table, 0 ERC errors. Not a releasable design: open rulings and unverified values remain, and the routing needs a layout engineer. Its 22 findings led to version 0.25.0; the run has not been repeated with it. |
 | Pulsed current stage | One run on a nanosecond pulse driver, requirements to schematic with simulation of the pulse stage. It exposed a rise-time check that passed designs that were too slow, corrected in version 0.26.0 and confirmed against ngspice. Nothing has been built. |
 | Subagent execution | In the complete run, independent reviewers found real design faults, but the work was slow and one worker blocked the session. The background and time-budget scheme that replaced it has not yet been run on a plan. |
-| Command-line tools | 477 unit tests. Those that need KiCad, ngspice or numpy are skipped where these are not installed; one of the two jobs on GitHub runs them all. |
+| Command-line tools | 511 unit tests. Those that need KiCad, ngspice or numpy are skipped where these are not installed; one of the two jobs on GitHub runs them all. |
 | Board layout | A 13-part and a 123-part example, on two and four layers, taken from netlist to 0 violations in KiCad 10 DRC. No board has been fabricated. |
 | Test fixture | Checked against one routed board. It found supply nets without a reachable pad and mounting holes that accept the board turned round. No fixture has been built or proven. |
 | Release, bring-up | Not exercised end to end with the current process. |

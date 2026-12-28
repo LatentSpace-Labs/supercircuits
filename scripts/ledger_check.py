@@ -13,8 +13,11 @@ Checks
   Networks  series/parallel networks built from BOM values vs the ledger's intended value.
   Params    each ledger value vs the number every listed file actually uses (regex extraction).
             Assumptions without retire_by. Params without a source. bom_ref/mpn agreement.
+  Evidence  a project file named in a source has to exist and hold the value; a report whose recorded inputs changed is STALE
+            (evidence.py). The last line counts the kinds: measured, simulated, calculated, datasheet, assumed.
   Stress    applied/rated for each [stress.*] entry vs the derating profile in the policy.
   Names     a key that no check reads: a misspelled one would otherwise be left out without a word.
+Levels: ERROR, WARN, STALE (run the analysis again).
 Exit status: 0 = no errors, 1 = errors found, 2 = the inputs could not be read.
 """
 import argparse, ast, csv, json, operator, re, sys
@@ -27,6 +30,7 @@ except ModuleNotFoundError:  # Python < 3.11
     sys.exit("ledger_check.py needs Python 3.11+ (tomllib). Install a newer Python or `pip install tomli` and edit the import.")
 
 sys.path.insert(0, str(Path(__file__).parent))
+import evidence  # noqa: E402
 from worksheet import sourced, unknown_keys  # noqa: E402
 
 # SI prefixes, including RKM-style letters used in values like 4k7, 0R1, 2u2
@@ -63,6 +67,9 @@ class Report:
 
     def warn(self, check, msg):
         self.items.append({'level': 'WARN', 'check': check, 'message': msg})
+
+    def stale(self, check, msg):
+        self.items.append({'level': 'STALE', 'check': check, 'message': msg})
 
     @property
     def errors(self):
@@ -294,6 +301,24 @@ def check_ledger(L, parts, root):
                                f'{target:.6g} ({n.get("param", "value")}), {100 * (v / target - 1):+.1f} %')
 
 
+def check_evidence(L, root):
+    """One message for each file and problem, however many entries lean on it."""
+    root = Path(root).resolve()
+    root = root.parent if root.name == 'design' else root
+    params, seen = L.get('params', {}), {}
+    entries = [('param', name, p, [(name, p.get('value'), p.get('tolerance', 0.0))]) for name, p in params.items()]
+    entries += [('stress', name, x, [(None, x.get('applied'), 0.0)]) for name, x in L.get('stress', {}).items()]
+    for check, name, x, values in entries:
+        if sourced(x):
+            values = [(n, float(v), t) for n, v, t in values if isinstance(v, (int, float)) and v]
+            for file, status, note in evidence.judge(x['source'], root, values, (), params):
+                seen.setdefault((status, check, file, note), []).append(name)
+    say = {'FAIL': R.error, 'UNVERIFIED': R.warn, 'STALE': R.stale}
+    for (status, check, file, note), names in seen.items():
+        say[status](check, f'{", ".join(names)}: {file} {note}')
+    return evidence.kinds(x['source'] for _, _, x, _ in entries if x.get('source'))
+
+
 def check_stress(L, policy, parts):
     entries = L.get('stress', {})
     if not entries:
@@ -353,17 +378,22 @@ def main(argv=None):
     except OSError as e:
         print(f'cannot read BOM: {e}', file=sys.stderr)
         return 2
+    kinds = ''
     if a.ledger:
         check_ledger(L, parts, a.root or str(Path(a.ledger).parent))
+        kinds = check_evidence(L, a.root or Path(a.ledger).parent)
         check_stress(L, policy, parts)
-    n_err = len(R.errors)
+    n_err, n_stale = len(R.errors), sum(i['level'] == 'STALE' for i in R.items)
+    n_warn = len(R.items) - n_err - n_stale
     if a.json:
-        print(json.dumps({'parts': len(parts), 'errors': n_err, 'warnings': len(R.items) - n_err, 'items': R.items}, indent=2))
+        print(json.dumps({'parts': len(parts), 'errors': n_err, 'warnings': n_warn, 'stale': n_stale, 'evidence': kinds, 'items': R.items}, indent=2))
     else:
         print(f'{len(parts)} references read from {a.bom}')
         for it in sorted(R.items, key=lambda i: i['level']):
             print(f'{it["level"]:<6} [{it["check"]}] {it["message"]}')
-        print(f'{n_err} error(s), {len(R.items) - n_err} warning(s)')
+        if kinds:
+            print(f'evidence: {kinds}')
+        print(f'{n_err} error(s), {n_warn} warning(s)' + (f', {n_stale} STALE' if n_stale else ''))
     return 1 if n_err else 0
 
 

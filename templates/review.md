@@ -21,6 +21,6 @@ Reviewers: <names and roles>
 |------|--------|-------------|
 
 ## Sign-off
-<!-- Decision: approved, or what is missing. -->
-| Role | Name | Date | Decision |
-|------|------|------|----------|
+<!-- Decision: approved, or what is missing. Kind: author (made the design), AI, or engineer (a person who did not make it). -->
+| Role | Name | Kind | Date | Decision |
+|------|------|------|------|----------|

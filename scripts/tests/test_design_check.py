@@ -61,7 +61,12 @@ Cell pulse current at -30 C.
 | # | Decision | Decided by | Why | If wrong |
 |---|---|---|---|---|
 | D1 | Primary cell | Ana, 2026-12-01 | REQ-P1 | new enclosure |
-'''
+
+### Engineering areas
+| Area | Applies | Worksheet, or why not |
+|---|---|---|
+''' + ''.join(
+    f'| {a} | {"yes" if a == "Heat" else "no"} | {"design/thermal.toml" if a == "Heat" else "none on this board"} |\n' for a, _ in dc.AREAS)
 
 
 class DesignCheck(unittest.TestCase):
@@ -117,6 +122,64 @@ class DesignCheck(unittest.TestCase):
         self.fails('Tier: T2', 'Tier: T3', 'start-up', 'stress', 'insulation')
         small = GOOD[:GOOD.index('## 1.')].replace('T2', 'T1') + GOOD[GOOD.index('## 3.'):GOOD.index('## 4.')] + GOOD[GOOD.index('## 10.'):]
         self.assertEqual(self.run_(small)[0], 0)
+
+    def test_every_area_is_settled(self):
+        self.fails('| Converters | no | none on this board |\n', '', 'needs yes or no')
+        self.fails('| Converters | no | none on this board |', '| Converters | maybe | later |', 'needs yes or no')
+        self.fails('| Converters | no | none on this board |', '| Converters | no | |', 'without a reason')
+        self.fails('| Converters | no |', '| Converter | no |', 'did you mean Converters?')
+        self.fails('### Engineering areas', '### Other', 'engineering areas: no table')
+
+    def approve(self, d, *args):
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(out):
+            return dc.main([str(d / 'design.md'), *args]), out.getvalue()
+
+    def test_an_approval_holds_until_an_approved_thing_changes(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            f, policy = d / 'design.md', d / 'policy.toml'
+            f.write_text(GOOD)
+            policy.write_text('[derating.industrial]\nresistor_power = 0.5\n')
+            self.assertIs(dc.approval(f)[0], False)
+            self.assertEqual(self.approve(d, '--approve', '--by', 'Claude')[0], 2)
+            self.assertEqual(self.approve(d, '--approve', '--by', 'Ana', '--date', '2026-12-02')[0], 0)
+            text = f.read_text()
+            self.assertIn('Status: approved by Ana on 2026-12-02, revision A, fingerprint ', text)
+            self.assertIs(dc.approval(f)[0], True)
+            f.write_text(text.replace('| 4.1 years | service', '| 4.3 years | service').replace('Growers walk', 'The growers  walk'))      # an estimate and a sentence
+            self.assertIs(dc.approval(f)[0], True)
+            for old, new, what in (('| 3 years min |', '| 2 years min |', 'REQ-P1 was "Life on one cell, -20 C | 3 years min | A", now'), ('| REQ-O1 | Report period | 10 min | 10 min | halving it halves the life | T | proposed |\n', '', 'REQ-O1 removed'),
+                                   ('Picked: A', 'Picked: B', 'approach was'), ('| D1 | Primary cell', '| D1 | Solar cell', 'decision D1 was'), ('| Heat | yes', '| Heat | no', 'area Heat was')):
+                self.assertIn(old, text)
+                f.write_text(text.replace(old, new))
+                ok, _, why = dc.approval(f)
+                self.assertIs(ok, False, what)
+                self.assertIn(what, why)
+            self.assertIn('changed since it was approved', self.approve(d)[1])
+            f.write_text(text)
+            policy.write_text('[derating.industrial]\nresistor_power = 0.9\n')
+            self.assertIn('policy derating.industrial.resistor_power was "0.5", now "0.9"', dc.approval(f)[2])
+            (d / 'approved.json').unlink()
+            self.assertIs(dc.approval(f)[0], False)
+            f.write_text(GOOD.replace('draft, revision A', 'approved by Ana on 2026-12-02'))
+            self.assertIsNone(dc.approval(f)[0])
+
+    def test_the_tier_on_the_same_line_stays(self):
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / 'design.md'
+            f.write_text(GOOD.replace('Status: draft, revision A\nTier: T2 (new board)', '**Status:** draft (revision B). **Tier:** T2 (new board)'))
+            self.assertEqual(self.approve(Path(t), '--approve', '--by', 'Ana', '--date', '2026-12-02')[0], 0)
+            self.assertRegex(f.read_text(), r'\*\*Status:\*\* approved by Ana on 2026-12-02, revision B, fingerprint [0-9a-f]{12}\. \*\*Tier:\*\* T2 \(new board\)\n')
+            self.assertIs(dc.approval(f)[0], True)
+            f.write_text(f.read_text().replace('T2 (new', 'T1 (new'))
+            self.assertIn('tier was "T2", now "T1"', dc.approval(f)[2])
+
+    def test_an_incomplete_design_cannot_be_approved(self):
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / 'design.md').write_text(GOOD.replace('coldest site; -20 C saves nothing', ''))
+            self.assertEqual(self.approve(Path(t), '--approve', '--by', 'Ana')[0], 1)
+            self.assertFalse((Path(t) / 'approved.json').exists())
 
     def test_open_values_are_named_not_failed(self):
         code, rows = self.run_(GOOD.replace('| 4.1 years | service', '| | service').replace('J1: sensor.', 'J1: sensor, 2 kV UNVERIFIED.'))

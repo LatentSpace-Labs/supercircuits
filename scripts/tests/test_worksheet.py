@@ -184,6 +184,8 @@ class ConverterLosses(unittest.TestCase):
 
     def test_everything_given_and_sourced_passes(self):
         text = template('converter').replace('PLACEHOLDER: ', 'EXU3301, ').replace('# phase_margin_deg', 'phase_margin_deg').replace('# margin_source', 'margin_source')
+        self.assertEqual(run('converter', text)[1]['evidence: analysis/reports/3v3-loop.md']['status'], 'FAIL')       # nobody has written it
+        text = text.replace('analysis/reports/3v3-loop.md', 'bode plot, bench')
         self.assertEqual(run('converter', text)[0], 0)
         code, rows, _ = run('converter', text.replace('efficiency = 0.9', '# efficiency'))
         self.assertEqual((code, rows['efficiency (assumed)']['status']), (3, 'UNVERIFIED'))

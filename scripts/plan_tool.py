@@ -7,7 +7,7 @@ Produces, Skill, Owner / reviewer). The one task that is the release itself, if 
 Progress is design/progress.md, append-only: one `## T<n> - <state> - <date>` entry per event.
 The last entry for a task is its state. Nothing is ever edited in place.
 
-    python3 plan_tool.py lint   [--plan design/plan.md]
+    python3 plan_tool.py lint   [--plan design/plan.md]           # also names every requirement of design.md without a task
     python3 plan_tool.py scan                       conflicts between tasks, before the first one starts
     python3 plan_tool.py status [--plan ...] [--progress design/progress.md]
     python3 plan_tool.py start T5
@@ -65,10 +65,14 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import design_check as dc  # noqa: E402
+from worksheet import AGENT_NAMES, named_person  # noqa: E402, F401
+
 # The plugin's own checks: they read the project and print a verdict. The value is the subcommands that do only that.
 OWN = {**{f'{n}_check.py': None for n in ('analog', 'converter', 'design', 'gate_drive', 'hv_emc', 'interface', 'ledger', 'mcu', 'operation', 'package', 'pdn',
                                           'protection', 'release', 'thermal')},
-       'kicad_netlist.py': None, 'doc_check.py': {'check'}, 'enclosure_check.py': {'check'}, 'fixture_check.py': {'access', 'check', 'points'},
+       'evidence.py': {'check'}, 'kicad_netlist.py': None, 'doc_check.py': {'check'}, 'enclosure_check.py': {'check'}, 'fixture_check.py': {'access', 'check', 'points'},
        'pcb_tool.py': {'check', 'lint', 'loop', 'sizes'}, 'sch_tool.py': {'check', 'lint'}, 'sch_doc.py': {'check'}}
 REQUIRED = ('Spec', 'Inputs', 'Output', 'Verification', 'Blocks')
 STOP_KINDS = {
@@ -80,12 +84,11 @@ STOP_KINDS = {
 # A verification needs something checkable: a number, a comparison, a count, or a script that passes.
 CRITERION = re.compile(r'(\d|<=|>=|<|>|=|\b0 (errors?|fail|unverified)\b|\bpass(es)?\b|\bwithin\b|\bcomplete\b|\bclosed\b|\bevidenced\b|\bevery\b|\ball\b|\bsigned\b|\bapproved\b)', re.I)
 VAGUE = re.compile(r'^\s*(check|review|verify|ok|looks good|done|tbd|n/?a|sanity check)\.?\s*$', re.I)
-FAILED = re.compile(r'\b([1-9]\d*)\s+(FAIL|ERRORS?|UNVERIFIED)\b', re.I)
+FAILED = re.compile(r'\b([1-9]\d*)\s+(FAIL|ERRORS?|UNVERIFIED|STALE)\b', re.I)
 HEAD = re.compile(r'^###\s+(T\d+)\s*[-:]\s*(.+?)\s*$')
 FIELD = re.compile(r'^([A-Za-z][A-Za-z /]*?)\s*:\s*(.*)$')
 DECIDED = re.compile(r'^##\s+(D\d+)\s+-\s+decided\b.*\((T\d+)\)\s*$', re.I)
 REVIEWED = re.compile(r'^##\s+(D\d+)\s+-\s+(accepted|changed)\b', re.I)
-AGENT_NAMES = re.compile(r'\b(agent|subagent|ai|assistant|model|bot)\b|^\s*claude(\s+(code|opus|sonnet|haiku|fable).*)?\s*$', re.I)
 NOTE = re.compile(r'^##\s+(N\d+)\s+-\s+(minor|parked|fix)\b.*\((T\d+)\)\s*$', re.I)
 SCRIPTED = re.compile(r'\w\.(py|sh|cir)\b|kicad-cli|ngspice', re.I)
 ENTRY = re.compile(r'^##\s+(T\d+)\s+-\s+(started|done|stopped|at risk|ruled|replaced)\b', re.I)
@@ -181,6 +184,21 @@ def warnings(tasks, order):
             out.append(f'{tid} (line {tasks[tid]["line"]}): verification names a script but there is no "Check:" '
                        'command, so "done" cannot run it')
     return out
+
+
+def without_task(tasks, plan, dropped=()):
+    """Requirements of the design beside the plan that no task names in its Spec line. "REQ-C1 to REQ-C4" names four."""
+    f = next((f for f in (Path(plan).parent / n for n in ('design.md', 'spec.md')) if f.exists()), None)
+    ids = dc.requirement_ids(f.read_text(encoding='utf-8')) if f else []
+    named = set()
+    for t, v in tasks.items():
+        if t not in dropped:
+            spec = v['fields'].get('Spec', '')
+            named |= set(dc.ID.findall(spec))
+            for a, b in re.findall(r'(REQ-[A-Z]*\d+[a-z]?)\s*(?:to|-|–|\.\.+)\s*(REQ-[A-Z]*\d+[a-z]?)', spec):
+                if a in ids and b in ids:
+                    named |= set(ids[ids.index(a):ids.index(b) + 1])
+    return [i for i in ids if i not in named]
 
 
 def items_of(task, key):
@@ -458,10 +476,6 @@ def make_brief(text, log, tasks, order, tid):
     return '\n'.join(out)
 
 
-def named_person(by):
-    return bool(by and by.strip()) and not AGENT_NAMES.search(by)
-
-
 def released(s):
     return s in ('done', 'ruled', 'replaced')
 
@@ -557,6 +571,9 @@ def main(argv=None):
             print(f'ERROR  {e}')
         for w in warnings(tasks, order):
             print(f'WARN   {w}')
+        done = Path(a.progress).read_text() if Path(a.progress).exists() else ''
+        for i in without_task(tasks, a.plan, replacements(done)):
+            print(f'WARN   {i}: no task names it in its Spec line, so nobody will design or check it')
         print(f'{len(tasks)} task(s), {len(errs)} error(s)')
         return 1 if errs else 0
     if errs:

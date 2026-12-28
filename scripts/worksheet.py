@@ -11,17 +11,29 @@ Not run by itself. The rules that all checkers follow live here, once:
                   into one of the keys in FREE, or a key ending in _source or _note.
   Values          a number that cannot be true is bad input: not finite, negative where nothing can be, or far outside what
                   its unit allows, which is nearly always a unit slip such as 4.7 for 4.7e-6 (check_values, UNITS).
+  Ledger          "L:<name>" in place of a number takes it from design/ledger.toml, so it cannot differ from there. A name that is
+                  not in the ledger is bad input. source = "L:<name>" takes over the source of that entry (resolve).
+  Evidence        a project file that a source names has to exist, hold the values and be current (evidence.py, finish).
+  Waivers         [[waive]] row, value, limit, by, date, reason: a named person accepts one open row as it is now. The row becomes
+                  WAIVED. When its value or limit changes, the waiver no longer fits and the row is open again (waive).
   Policy          limits come from design/policy.toml. An unknown key in the checker's section is bad input as well.
 
-Exit codes of every checker: 0 all PASS, 1 any FAIL, 2 bad input, 3 only UNVERIFIED rows left.
+Status of a row: PASS, FAIL, UNVERIFIED, STALE (evidence older than its inputs), WAIVED, NOT APPLICABLE; INFO is not a verdict.
+Exit codes of every checker: 0 nothing open, 1 any FAIL, 2 bad input, 3 only UNVERIFIED or STALE rows left.
 Python 3.11+, standard library only.
 """
-import argparse, difflib, json, math, sys, tomllib
+import argparse, difflib, json, math, re, sys, tomllib
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import evidence  # noqa: E402
 
 BAD_INPUT = (KeyError, ValueError, TypeError, AttributeError, IndexError, ZeroDivisionError, OSError)    # TOML errors are ValueErrors
 PLACEHOLDER = ('placeholder', 'test placeholder', 'tbd', 'tbc', 'todo', 'memory', 'from memory', 'typical', 'nominal', 'assum',
                'estimate', 'guess', 'proposed', 'unknown', '?', '<')
+STATUSES = ('PASS', 'FAIL', 'UNVERIFIED', 'STALE', 'WAIVED', 'NOT APPLICABLE')
+AGENT_NAMES = re.compile(r'\b(agent|subagent|ai|assistant|model|bot)\b|^\s*claude(\s+(code|opus|sonnet|haiku|fable).*)?\s*$', re.I)
+WAIVER = ('row', 'value', 'limit', 'by', 'date', 'reason')
 FREE = {'name', 'ref', 'part', 'mpn', 'unit', 'source', 'note', 'notes', 'comment', 'why'}
 
 # What a number of each kind can be: (lowest, highest, unit). Wide on purpose: a value outside is wrong, a value inside is not proven.
@@ -48,6 +60,9 @@ class Sheet:
     def row(self, name, value, unit, limit=None, ok=None, note=''):
         status = 'INFO' if ok is None and limit is None else ('UNVERIFIED' if ok is None else ('PASS' if ok else 'FAIL'))
         self.rows.append({'row': name, 'value': value, 'unit': unit, 'limit': limit, 'status': status, 'note': note})
+
+    def say(self, name, status, note, value=None, limit=None):
+        self.rows.append({'row': name, 'value': value, 'unit': '', 'limit': limit, 'status': status, 'note': note})
 
     def missing(self, name, what):
         self.rows.append({'row': name, 'value': None, 'unit': '', 'limit': None, 'status': 'UNVERIFIED', 'note': f'needs {what}'})
@@ -89,6 +104,10 @@ def sourced(x, key='source'):
     """True if x[key] says something that can be looked up: a source, or how something was checked."""
     src = str(x.get(key, '')).strip().lower()
     return src not in ('', 'none', '-', 'n/a') and not src.startswith(PLACEHOLDER)
+
+
+def named_person(by):
+    return bool(by and str(by).strip()) and not AGENT_NAMES.search(str(by))
 
 
 def tri(ok, *known):
@@ -168,11 +187,126 @@ def check_values(d, ranges):
         raise ValueError('; '.join(bad))
 
 
+class Worksheet(dict):
+    """The tables of a file, with ledger names replaced by their values. path, used: {ledger name: entry}, waivers."""
+
+
+def ledger_of(path):
+    """(file, its [params]) of the project a worksheet belongs to; (None, {}) if it has none."""
+    here = Path(path).resolve().parent
+    for d in (here, evidence.project(path) / 'design', evidence.project(path)):
+        if (d / 'ledger.toml').is_file():
+            return d / 'ledger.toml', tomllib.loads((d / 'ledger.toml').read_text(encoding='utf-8')).get('params', {})
+    return None, {}
+
+
+def resolve(d, path):
+    """Replaces every "L:<name>" in place; returns the entries that were used."""
+    used, file, params = {}, None, None
+
+    def look(x, key):
+        nonlocal file, params
+        m = evidence.PARAM.fullmatch(x.strip()) if isinstance(x, str) else None
+        if not m:
+            return walk(x) if isinstance(x, (dict, list)) else x
+        if params is None:
+            file, params = ledger_of(path)
+        if file is None:
+            raise ValueError(f'{key} = "{x}", but the project has no design/ledger.toml')
+        if m[1] not in params or 'value' not in params[m[1]]:
+            raise ValueError(f'{key} = "{x}": {m[1]} is not a value in {file.name}{nearest(m[1], params)}')
+        used[m[1]] = params[m[1]]
+        return params[m[1]].get('source', '') if key == 'source' or key.endswith('_source') else params[m[1]]['value']
+
+    def walk(x):
+        for k in x if isinstance(x, dict) else range(len(x)):
+            x[k] = look(x[k], str(k))
+        return x
+    walk(d)
+    return used
+
+
 def read(path, keys, ranges):
-    d = tomllib.loads(Path(path).read_text(encoding='utf-8'))
+    d = Worksheet(tomllib.loads(Path(path).read_text(encoding='utf-8')))
+    d.path, d.waivers = Path(path), d.pop('waive', [])
+    d.used = resolve(d, path)
     check_keys(d, keys)
     check_values(d, ranges)
     return d
+
+
+def claims(d):
+    """[(label, source, [(None, number, 0)])] of every table: what each source is there to prove."""
+    out = []
+
+    def numbers(v):
+        return [float(x) for x in (v if isinstance(v, list) else [v]) if isinstance(x, (int, float)) and not isinstance(x, bool) and x]
+
+    def walk(t, label):
+        for k, v in t.items():
+            if k == 'source' or k.endswith('_source'):
+                stem = k.removesuffix('source').strip('_')
+                mine = {j: x for j, x in t.items() if (stem in j.split('_') or j.startswith(stem) if stem else f'{j}_source' not in t)}
+                out.append((f'{label}.{stem}'.strip('.') or 'file', str(v), [(None, n, 0.0) for j, x in mine.items() if j != k for n in numbers(x)]))
+            for i, x in enumerate(v if isinstance(v, list) else [v]):
+                if isinstance(x, dict):
+                    own = str(x.get('name') or x.get('ref') or (i + 1 if isinstance(v, list) and len(v) > 1 else ''))
+                    walk(x, ' '.join(filter(None, (f'{label}.{k}'.strip('.'), own))))
+    walk(d, '')
+    return out
+
+
+def finish(s, d):
+    """Rows that every worksheet gets after its own: the ledger values, the evidence behind its sources, and its waivers."""
+    if d.used:
+        weak = [k for k, p in d.used.items() if not sourced(p)]
+        s.row('ledger values', f'{len(d.used)} used', '', 'each has a source in the ledger', None if weak else True, 'no source yet: ' + ', '.join(weak) if weak else '')
+    root, found = evidence.project(d.path), [c for c in claims(d) if sourced({'source': c[1]})]
+    kinds = evidence.kinds(src for _, src, _ in claims(d) if sourced({'source': src}) or evidence.kind(src) == 'assumed')
+    if kinds:
+        s.row('evidence', kinds, '')
+    entries = ledger_of(d.path)[1] if any(evidence.cited(src) for _, src, _ in found) else {}
+    files = {}                                       # one row per file, however many values lean on it
+    for label, src, values in found:
+        for file, status, note in evidence.judge(src, root, values, (d.path.resolve().parent,), entries):
+            files.setdefault(file, {}).setdefault((status, note + (f' ({label})' if note.startswith('does not show') else '')))
+    for file, said in files.items():
+        s.say(f'evidence: {file}', min((x for x, _ in said), key=('FAIL', 'STALE', 'UNVERIFIED').index), '; '.join(n for _, n in said))
+    waive(s, d.waivers)
+
+
+def shown(v):
+    return '' if v is None else str(v)
+
+
+def signed(by, date, reason):
+    return named_person(by) and bool(re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(date))) and bool(str(reason).strip())
+
+
+def accept(r, by, date, reason):
+    r['note'] = f'{r["status"]}, accepted by {by} on {date}: {reason}' + (f' ({r["note"]})' if r['note'] else '')
+    r['status'] = 'WAIVED'
+
+
+def waive(s, waivers):
+    """Turns open rows into WAIVED where a named person accepted exactly this row: this value against this limit."""
+    for w in waivers:
+        lacks = [k for k in WAIVER if k not in w and k not in ('value', 'limit')] + [f'{k} (not a key)' for k in w if k not in WAIVER]
+        if lacks:
+            raise ValueError(f'waive {w.get("row", "?")}: needs row, value, limit, by, date and reason; check {", ".join(lacks)}')
+        name = f'waiver: {w["row"]}'
+        rows = [r for r in s.rows if r['row'] == w['row'] and r['status'] in ('FAIL', 'UNVERIFIED', 'STALE')]
+        if not signed(w['by'], w['date'], w['reason']):
+            s.say(name, 'UNVERIFIED', 'needs the name of a person, a date and a reason')
+        elif not rows:
+            s.say(name, 'UNVERIFIED', 'no open row has this name: remove the waiver')
+        else:
+            for r in rows:
+                was, now = ([shown(x.get(k)) for k in ('value', 'limit')] for x in (w, r))
+                if was == now:
+                    accept(r, w['by'], w['date'], w['reason'])
+                else:
+                    s.say(name, 'UNVERIFIED', f'{w["by"]} accepted value "{was[0]}", limit "{was[1]}"; the row now has "{now[0]}", "{now[1]}": ask again')
 
 
 def load_policy(path, section, defaults, derating=None):
@@ -206,16 +340,20 @@ def render(title, tool, name, s, policy_note):
         v = '' if r['value'] is None else r['value']
         out.append(f"| {r['row']} | {v} | {r['unit']} | {r['limit'] or ''} | {r['status']} | {r['note']} |")
     c = count(s)
-    out += ['', f"{tool}: {c['FAIL']} FAIL, {c['UNVERIFIED']} UNVERIFIED, {c['PASS']} PASS"]
+    out += ['', f'{tool}: {tally(c)}']
     return '\n'.join(out), c
 
 
 def count(s):
-    return {k: sum(r['status'] == k for r in s.rows) for k in ('PASS', 'FAIL', 'UNVERIFIED')}
+    return {k: sum(r['status'] == k for r in s.rows) for k in STATUSES}
+
+
+def tally(c):
+    return ', '.join([f'{c[k]} {k}' for k in ('FAIL', 'UNVERIFIED', 'PASS')] + [f'{c[k]} {k}' for k in STATUSES[3:] if c.get(k)])
 
 
 def exit_code(c):
-    return 1 if c['FAIL'] else (3 if c['UNVERIFIED'] else 0)
+    return 1 if c['FAIL'] else (3 if c['UNVERIFIED'] or c.get('STALE') else 0)
 
 
 def bad_input(tool, e):
@@ -240,6 +378,7 @@ def run(tool, title, about, keys, ranges, policy, load, check, argv=None):
         policy.update(limits)
         d = read(a.file, keys, ranges)
         s = check(d)
+        finish(s, d)
     except BAD_INPUT as e:
         return bad_input(tool, e)
     text, c = render(title, tool, d.get('name', Path(a.file).stem), s, note)

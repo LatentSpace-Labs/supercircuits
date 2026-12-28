@@ -28,6 +28,9 @@ your last edit. Sometimes a worker ran it. Sometimes nobody did.
 | "The worker finished it" | its check re-run here, and its files read | its report |
 | "The task is done" | `plan_tool.py done` accepted it | everything above it done |
 
+**STALE is not a pass**: the evidence is older than its inputs. WAIVED is a named person's yes to one row at
+its value of that day; only they can give it.
+
 **UNVERIFIED is not a pass.** Nor is "no errors" from a tool that did not run, or that is too old to run
 the check. Say "not run: KiCad 7 has no ERC".
 

@@ -569,6 +569,7 @@ def main(argv=None):
         limits, pnote = load_policy(a.policy)
         P.update(limits)
         x, s = check(d, Path(a.file).resolve().parent, a.what == 'access')
+        worksheet.finish(s, d)
         title = 'Test fixture, board access' if a.what == 'access' else 'Test fixture'
         text, c = worksheet.render(title, 'fixture_check', d.get('name', Path(a.file).stem), s, pnote)
         code = worksheet.exit_code(c)

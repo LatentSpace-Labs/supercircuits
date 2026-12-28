@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.32.0
+The records of a design stay connected: a number, the report behind it, the approval and the task can no longer drift apart unseen.
+- **Worksheets read the ledger.** `vout = "L:Vout_3v3"` takes the value from `design/ledger.toml`; a name that is not there is an error. A value that
+  is still an assumption in the ledger does not pass in a worksheet either.
+- **Evidence is checked.** A report that a source names must exist and hold the value, and it records what it was made from (`evidence.py stamp`, or
+  `P.stamp()` in a model). When one of those inputs changes, the report is STALE. Every checker shows the kinds of evidence: measured,
+  simulated, calculated, datasheet or assumed. A phase margin from a file that nobody wrote used to pass.
+- **Approvals are tied to the design.** `design_check.py --approve --by <person>` stores a fingerprint of the limits, approach, areas, decisions and
+  policy. Changing one of them afterwards fails the release check, which says what changed. Names are recorded, not proven.
+- **Engineering areas.** The design says yes or no, with a reason, for eleven areas. A yes without its worksheet fails the release.
+- **Requirements without a task** are listed by `plan_tool.py lint` and by the release check.
+- **New statuses**: STALE, NOT APPLICABLE and WAIVED. A named person can accept one row or line as it is; when it changes, it is open again.
+- **Review level**: the release check says whether an author, an AI or an engineer signed each review, and how many tests were measured.
+
+What existing projects will see: designs approved before this version show UNVERIFIED until the person approves again with `--approve`; tier T2 and T3
+designs need the table of areas; reports of calculations and simulations need their inputs stamped; the sign-off table has a new column, Kind (without
+it, the review level says "kind not said"); the exceptions table of the release note has a Code and a Date.
+
 ## 0.31.0
 The checks refuse designs that cannot work, values that make no sense and packages that are not what they say. Each case below is a test.
 - **Can the converter work at all?** `converter_check.py` first compares input and output and the duty needed at Vin min with the controller's limit
