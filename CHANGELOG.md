@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.31.0
+The checks refuse designs that cannot work, values that make no sense and packages that are not what they say. Each case below is a test.
+- **Can the converter work at all?** `converter_check.py` first compares input and output and the duty needed at Vin min with the controller's limit
+  (`dmax` or `toff_min`). If that fails, it stops there: a buck below its output voltage used to get an inductor and a PASS. A boost is
+  also checked for minimum on-time. Values in the file that no row uses are listed as UNVERIFIED.
+- **Plausible values.** Every number in a worksheet has to be possible: no negative current, no efficiency of 140 %, no inductor in henries where
+  microhenries were meant. All twelve checkers, also for values tried with `--set`.
+- **Fabrication package.** New `package_check.py` opens the Gerber, drill, parts and placement files and compares layers, outline, holes and parts with
+  the board and the BOM. Empty, cut off or foreign files FAIL. `release_check.py --package` runs it.
+- **Release check**: a sign-off that says "rejected" or "not approved" is a FAIL. KiCad's electrical rules check has a line of its own.
+- **Plans from other people cannot run commands unseen.** `plan_tool.py` runs the plugin's own checks directly, without a shell. Any other command runs
+  only after a person has seen it and trusted the project once on that computer: `plan_tool.py trust`.
+- **Ledger**: quantity 0 in a BOM means not fitted.
+- **Tests**: a second job on GitHub runs the tests that need KiCad and ngspice; none may be skipped there.
+
+What existing projects will see: a converter needs `dmax` or `toff_min`, otherwise its duty row is UNVERIFIED; a worksheet with an impossible value is
+refused; a plan with its own scripts as `Check:` asks for `trust` once; a release has two more groups of lines, Electrical rules and Package.
+
 ## 0.30.0
 A check can no longer pass on something that is missing. Found in an architecture review; each case below used to give a PASS and is now a test.
 - **Missing values are never zero.** A converter whose losses were left out showed the junction at ambient. Losses, ESR, sink and gate resistance,

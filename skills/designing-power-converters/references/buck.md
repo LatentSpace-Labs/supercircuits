@@ -22,6 +22,7 @@ Rows `converter_check.py` computes, the traps behind them, and the datasheet fie
 - **Min on-time**: below t_on(min) the controller skips pulses or folds back frequency. Use the
   datasheet maximum and check at Vin max and fsw max.
 - **Max duty / min off-time** limits dropout at Vin min: check Vout reachable at Vin min, I max.
+  The checker does this from `dmax` or `toff_min`; without either the row is UNVERIFIED.
 - **Cin ceramic-only + cable** forms a high-Q LC on hot-plug: ringing can approach 2 x Vin. Add a
   damping bulk capacitor or a TVS and check Vin abs max.
 - **Light load**: PFM/skip modes add low-frequency ripple and audible noise; forced-PWM parts cost Iq.

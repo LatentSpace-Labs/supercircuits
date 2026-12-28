@@ -51,6 +51,9 @@ KEYS = {
     'cable': 'ref to room',
     'opening': 'name kind face at over z d size nut_d part_d depth mates ip cable_d clamps',
 }
+RANGES = {     # kinds of worksheet.UNITS; every other number has to be 0 or more
+    'any': 'board.at board.holes part.at post.at opening.at opening.z opening.depth',
+}
 FACES = {'lid': (0, 1), 'back': (0, 1), 'left': (1, 2), 'right': (1, 2), 'top': (0, 2), 'bottom': (0, 2)}
 MIRRORED = {'back', 'right', 'top'}     # seen from outside, the first axis runs from right to left
 
@@ -386,7 +389,7 @@ def main(argv=None):
         argv.insert(0, 'check')
     a = ap.parse_args(argv)
     try:
-        d = worksheet.read(a.file, KEYS)
+        d = worksheet.read(a.file, KEYS, RANGES)
         limits, pnote = load_policy(a.policy)
         P.update(limits)
         x, s = check(d, Path(a.file).resolve().parent)

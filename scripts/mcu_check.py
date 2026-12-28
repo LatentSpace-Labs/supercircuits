@@ -38,6 +38,10 @@ KEYS = {
     'rail': 'name ramp ramp_min ramp_max t_start t_fall fall',
     'order': 'first then phase min_gap',
 }
+RANGES = {     # kinds of worksheet.UNITS; every other number has to be 0 or more
+    'percent': 'supervisor.rail_tol_pct supervisor.v_th_tol_pct watchdog.osc_tol_pct',
+    'farad': 'crystal.c_load crystal.c_stray crystal.c_fitted crystal.c0',
+}
 
 
 def crystal_rows(d, s):
@@ -147,7 +151,7 @@ def check(d):
 
 
 def main(argv=None):
-    return worksheet.run('mcu_check', 'MCU worksheet', __doc__, KEYS, P, load_policy, check, argv)
+    return worksheet.run('mcu_check', 'MCU worksheet', __doc__, KEYS, RANGES, P, load_policy, check, argv)
 
 
 if __name__ == '__main__':

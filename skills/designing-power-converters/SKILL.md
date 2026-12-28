@@ -47,7 +47,8 @@ changes the most first, each with your recommendation.
 3. **Worksheet**: copy `templates/converter.toml` (buck, boost) or `templates/converter-flyback.toml` to `design/converters/<rail>.toml`; values come
    from the ledger (design-ledger), and every part names its `source`. A value you do not have is left out, never 0. Run
    `python3 <plugin>/scripts/converter_check.py design/converters/<rail>.toml --policy design/policy.toml`
-   and paste the summary line. A FAIL is a design change, not a margin to argue.
+   and paste the summary line. A FAIL is a design change, not a margin to argue. Give the controller's `dmax` or `toff_min`: the checker
+   first asks whether the stage can make its output at Vin min, and sizes nothing if it cannot.
 4. **Calculations the checker lacks** (EN/UVLO divider, soft-start, snubber, slope compensation):
    write them as functions with a unit test that **reproduces the datasheet's worked example**
    before using them on your values. If it does not reproduce, or you have not run that test yet,

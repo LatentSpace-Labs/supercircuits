@@ -1,9 +1,10 @@
 """Run: python3 -m unittest discover -s scripts/tests   (from the plugin root)
 Uses the made-up fan-controller plan in evals/fixtures/plan-fan (T1, T2 done; T3 blocks T4;
 T4 and T5 block T6; T6 blocks T7)."""
-import io, shutil, sys, tempfile, unittest
+import io, os, shutil, sys, tempfile, unittest
 from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
@@ -20,6 +21,10 @@ class PlanToolTest(unittest.TestCase):
         shutil.copy(FX / 'plan.md', d / 'plan.md')
         shutil.copy(FX / 'progress.md', d / 'progress.md')
         self.plan, self.prog = d / 'plan.md', d / 'progress.md'
+        env = mock.patch.dict(os.environ, {'SUPERCIRCUITS_CONFIG': str(d / 'config')})
+        env.start()
+        self.addCleanup(env.stop)
+        self.run_cmd('trust', '--by', 'Priya')
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -84,6 +89,53 @@ class PlanToolTest(unittest.TestCase):
         code, out = self.run_cmd('replace', 'T1', '--with', 'T3', '--reason', 'x', plan=p)
         self.assertEqual(code, 1)
         self.assertIn('REQ-P2', out)
+
+    def test_a_command_of_an_untrusted_project_does_not_run(self):
+        shutil.rmtree(self.plan.parent / 'config')
+        mark = self.plan.parent / 'ran'
+        p = self.small(cmd=f"touch {mark}; echo '0 FAIL'")
+        for cmd in ('check', 'done'):
+            code, out = self.run_cmd(cmd, 'T1', plan=p)
+            self.assertEqual(code, 1)
+            self.assertIn(f'touch {mark}', out)                      # the person sees what it is
+        self.assertFalse(mark.exists())
+        code, out = self.run_cmd('trust', plan=p)
+        self.assertEqual(code, 0)
+        self.assertIn(f'touch {mark}', out)
+        self.assertEqual(self.run_cmd('check', 'T1', plan=p)[0], 1)  # listing is not trusting
+        self.assertEqual(self.run_cmd('trust', '--by', 'Claude', plan=p)[0], 2)
+        self.assertEqual(self.run_cmd('trust', '--by', 'Priya', plan=p)[0], 0)
+        self.assertEqual(self.run_cmd('check', 'T1', plan=p)[0], 0)
+        self.assertTrue(mark.exists())
+
+    def test_trust_is_for_one_project(self):
+        other = self.plan.parent / 'other' / 'design'
+        other.mkdir(parents=True)
+        shutil.copy(self.small(), other / 'plan.md')
+        self.assertEqual(self.run_cmd('check', 'T1', plan=other / 'plan.md')[0], 1)
+
+    def test_the_plugins_own_checks_need_no_trust(self):
+        shutil.rmtree(self.plan.parent / 'config')
+        sheet = HERE.parent.parent / 'templates' / 'pdn.toml'
+        p = self.small(cmd=f'python3 <plugin>/scripts/pdn_check.py {sheet}')
+        code, out = self.run_cmd('check', 'T1', plan=p)
+        self.assertIn('0 FAIL, 1 UNVERIFIED', out)
+
+    def test_what_counts_as_an_own_check(self):
+        own = HERE.parent
+        for cmd in ('python3 <plugin>/scripts/pdn_check.py a.toml', f'python {own}/thermal_check.py "a b.toml" --policy p.toml',
+                    f'python3 {own}/pcb_tool.py check b.toml && python3 {own}/sch_tool.py check c.toml n.net',
+                    'python3 /old/version/scripts/converter_check.py a.toml', f'python3 {own}/enclosure_check.py e.toml'):
+            self.assertTrue(pt.own_steps(cmd), cmd)
+            self.assertEqual(pt.own_steps(cmd)[0][0], sys.executable)
+        self.assertEqual(pt.own_steps(f'python {own}/thermal_check.py "a b.toml"')[0][1:], [str(own / 'thermal_check.py'), 'a b.toml'])
+        fake = self.plan.parent / 'pdn_check.py'
+        fake.write_text('print("0 FAIL")')
+        a = 'python3 <plugin>/scripts/pdn_check.py a.toml'
+        for cmd in (f'{a}; rm x', f'{a} & rm x', f'{a} | tee x', f'{a} > x', f'{a} && rm x', f'{a} $(rm x)', f'{a} `rm x`', f'{a}\nrm x', f'python3 {fake} a.toml',
+                    f'python3 {own}/pcb_tool.py route b.toml', f'python3 {own}/enclosure_check.py draw e.toml', f'python3 {own}/enclosure_check.py --policy p.toml draw e.toml',
+                    f'python3 {own}/kicad_netlist.py n.net bom --ou x.csv', f'python3 {own}/rev_tool.py restore A', 'python3 -c "print(1)"', 'X=1 python3 a.py', 'python3 analysis/tj.py'):
+            self.assertIsNone(pt.own_steps(cmd), cmd)
 
     def test_done_runs_the_check_and_records_what_it_saw(self):
         p = self.small()

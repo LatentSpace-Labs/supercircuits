@@ -39,6 +39,12 @@ KEYS = {
     'cap': 'name count c_eff esr esl',
     'plane': 'c',
 }
+RANGES = {     # kinds of worksheet.UNITS; every other number has to be 0 or more
+    'share': 'rail.ripple_fraction',
+    'henry': 'vrm.l cap.esl',
+    'farad': 'cap.c_eff plane.c',
+    'on-resistance': 'vrm.r cap.esr rail.r_path',
+}
 
 
 def z_network(d, f):
@@ -116,7 +122,7 @@ def check(d):
 
 
 def main(argv=None):
-    return worksheet.run('pdn_check', 'PDN worksheet', __doc__, KEYS, P, load_policy, check, argv)
+    return worksheet.run('pdn_check', 'PDN worksheet', __doc__, KEYS, RANGES, P, load_policy, check, argv)
 
 
 if __name__ == '__main__':

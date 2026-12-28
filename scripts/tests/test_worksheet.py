@@ -73,6 +73,50 @@ class Keys(unittest.TestCase):
             self.assertEqual(ws.unknown_keys(tomllib.loads(template(file)), keys), [], file)
 
 
+class Values(unittest.TestCase):
+    RANGES = {'share': 'efficiency cap.retention', 'henry': 'coil.l', 'any': 'gain field.enum.*'}
+
+    def wrong(self, text):
+        return ws.wrong_values(tomllib.loads(text), self.RANGES)
+
+    def test_values_that_can_be(self):
+        self.assertEqual(self.wrong('name = "4"\nefficiency = 1\nvin = [0, 60]\ngain = -3\nflag = true\n[coil]\nl = 4.7e-6\n[[cap]]\nretention = 0\n'
+                                    '[field.enum]\noff = -1\n'), [])
+
+    def test_values_that_cannot(self):
+        for text, want in (('iout = -3', 'iout = -3 cannot be negative'), ('vin = [5, -1]', 'vin = -1 cannot be negative'), ('x = inf', 'not a finite'),
+                           ('gain = nan', 'not a finite'), ('efficiency = 1.4', 'efficiency = 1.4 is outside 0 to 1'), ('efficiency = "1.4"', 'outside 0 to 1'),
+                           ('[coil]\nl = 4.7', 'coil.l = 4.7 is outside 1e-13 to 0.5 H'), ('[[cap]]\nretention = 0.5\n[[cap]]\nretention = 60', 'cap.retention = 60')):
+            with self.subTest(text):
+                bad = self.wrong(text)
+                self.assertEqual(len(bad), 1)
+                self.assertIn(want, bad[0])
+
+    def test_every_range_names_a_key_of_its_checker(self):
+        for name in TEMPLATES:
+            c = checker(name)
+            for kind, paths in c.RANGES.items():
+                self.assertIn(kind, ws.UNITS)
+                for path in paths.split():
+                    table, _, key = path.rpartition('.')
+                    with self.subTest(f'{name}: {path}'):
+                        self.assertTrue(key == '*' and table in c.KEYS or key in c.KEYS[table].split())
+
+    def test_every_checker_refuses_a_negative_and_an_infinite_value(self):
+        for name, file in TEMPLATES.items():
+            text = template(file)
+            signed = ' '.join(checker(name).RANGES.get(k, '') for k in ('any', 'celsius', 'altitude')).split()
+            d = tomllib.loads(text)
+            table, key, value = next((t, k, v) for t, x in d.items() for one in [x[0] if isinstance(x, list) else x] if isinstance(one, dict)
+                                     for k, v in one.items() if type(v) in (int, float) and v and f'{t}.{k}' not in signed)
+            for bad in ('-1', 'inf'):
+                with self.subTest(f'{name}: {table}.{key} = {bad}'):
+                    changed = re.sub(rf'^{key} = [^#\n]+', f'{key} = {bad} ', text, count=1, flags=re.M)
+                    code, _, err = run(name, changed)
+                    self.assertEqual(code, 2)
+                    self.assertIn(f'{key} = {bad}', err)
+
+
 class Sources(unittest.TestCase):
     def test_what_counts_as_a_source(self):
         for text in ('EXQ6015 rev B p.4', 'measured: test/a.csv', 'none needed: no capacitor holds a charge'):

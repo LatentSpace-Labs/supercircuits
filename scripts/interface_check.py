@@ -39,6 +39,10 @@ KEYS = {
     'sync_link': 'name f_clk length vf t_master_out t_slave_out t_master_setup t_buffers f_max_slave',
     'contact': 'name current contacts rating_at_temp sharing_allowed',
 }
+RANGES = {     # kinds of worksheet.UNITS; every other number has to be 0 or more
+    'share': 'sync_link.vf',
+    'pulse': 'sync_link.t_master_out sync_link.t_slave_out sync_link.t_master_setup sync_link.t_buffers',
+}
 
 
 def par(*rs):
@@ -133,7 +137,7 @@ def check(d):
 
 
 def main(argv=None):
-    return worksheet.run('interface_check', 'Interface worksheet', __doc__, KEYS, P, load_policy, check, argv)
+    return worksheet.run('interface_check', 'Interface worksheet', __doc__, KEYS, RANGES, P, load_policy, check, argv)
 
 
 if __name__ == '__main__':

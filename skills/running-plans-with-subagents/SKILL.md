@@ -23,6 +23,7 @@ word for word: read them before you start. If you are a subagent yourself, or ha
    workers that are still alive and pick up their reports before you start new ones.
 3. **Conflict scan.** `plan_tool.py scan`, then read the plan once for tasks that contradict each other, the global
    constraints or the spec, and for a check that proves nothing. The spec wins over the plan; record it with `decide`.
+   If a check is refused because the project is not trusted, show the person the list from `plan_tool.py trust`; only their yes is recorded.
 4. **Decide who does what**, from the plan's "Who does what" table if it has one, and write it in `design/progress.md` as a note:
 
 | Task | Who does it | Who checks it |

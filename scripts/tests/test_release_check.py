@@ -9,6 +9,7 @@ from unittest import mock
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
 import release_check as rc  # noqa: E402
+from test_package_check import write_board, write_package  # noqa: E402
 
 ROOT = HERE.parent.parent
 FX = ROOT / 'evals' / 'fixtures' / 'plan-fan'
@@ -41,8 +42,9 @@ class ReleaseCheckTest(unittest.TestCase):
         (r / 'design' / 'parts.md').write_text('| Ref | MPN | Datasheet | Lifecycle |\n|---|---|---|---|\n'
                                                '| Q1 | EXQ6015-T | rev B | Active, 2026-12-20 |\n')
         (r / 'test' / 'test-plan.md').write_text('# Test plan\n| REQ-P1 | bench |\n| REQ-E2 | chamber |\n')
-        for n in ('board.gtl', 'board.drl', 'bom-revB.csv', 'board-pos.csv'):
-            (r / 'fab' / n).write_text(n)
+        (r / 'hw').mkdir()
+        write_board(r / 'hw' / 'board.kicad_pcb')
+        write_package(r / 'fab')
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -89,9 +91,10 @@ class ReleaseCheckTest(unittest.TestCase):
         self.git_commit()
         code, rows, c = self.run_gate()
         self.assertEqual(rows['Revision']['value'], 'revB')
-        for k in ('Revision', 'Approval', 'Ledger', 'Plan', 'Review design/reviews/R1-schematic.md', 'Changes', 'Parts', 'Package', 'Test'):
+        for k in ('Revision', 'Approval', 'Ledger', 'Plan', 'Review design/reviews/R1-schematic.md', 'Changes', 'Parts', 'Package files', 'Package layers', 'Package outline',
+                  'Package drill', 'Package bom', 'Package placement', 'Test'):
             self.assertEqual(rows[k]['status'], 'PASS', (k, rows[k]))
-        for k in ('Worksheets', 'Schematic', 'Board'):                  # none found: a person confirms that none apply
+        for k in ('Worksheets', 'Schematic', 'Electrical rules', 'Board'):                  # none found: a person confirms that none apply
             self.assertEqual(rows[k]['status'], 'UNVERIFIED', k)
         self.assertEqual((code, c['FAIL']), (3, 0))
 
@@ -202,7 +205,46 @@ class ReleaseCheckTest(unittest.TestCase):
         self.assertEqual(self.run_gate()[1][name]['status'], 'FAIL')
         for said in ('not approved', 'rejected'):
             p.write_text(REVIEW.replace('| approved |', f'| {said} |'))
+            self.assertEqual(self.run_gate()[1][name]['status'], 'FAIL', said)
+        for said in ('', 'waiting for the layout', 'approved?', 'no objection so far'):
+            p.write_text(REVIEW.replace('| approved |', f'| {said} |'))
             self.assertEqual(self.run_gate()[1][name]['status'], 'UNVERIFIED', said)
+
+    def test_a_rejection_stands_until_the_same_person_signs_again(self):
+        p = self.root / 'design' / 'reviews' / 'R1-schematic.md'
+        name = 'Review design/reviews/R1-schematic.md'
+        no = REVIEW.replace('| approved |', '| rejected: no fuse |')
+        p.write_text(no + '| Test | Ann | 2026-12-21 | approved |\n')
+        self.assertEqual(self.run_gate()[1][name]['status'], 'FAIL')
+        p.write_text(no + '| Lead | Jo | 2026-12-22 | approved |\n')
+        self.assertEqual(self.run_gate()[1][name]['status'], 'PASS')
+
+    def erc(self, violations):
+        """The gate line with KiCad's answer replaced by this list."""
+        (self.root / 'hw' / 'board.kicad_sch').write_text('(kicad_sch)')
+
+        def kicad(*args):
+            Path(args[args.index('-o') + 1]).write_text(json.dumps({'sheets': [{'violations': violations}]}))
+        with mock.patch.object(rc.pcb_tool, 'kicad_cli', side_effect=kicad):
+            return self.run_gate()[1]['Electrical rules']
+
+    def test_electrical_rules(self):
+        self.assertEqual(self.erc([])['status'], 'PASS')
+        self.assertEqual(self.erc([{'severity': 'warning', 'description': 'off grid'}])['status'], 'PASS')
+        pin = {'severity': 'error', 'description': 'Pin not connected', 'items': [{'description': 'U1 Pin 3'}]}
+        r = self.erc([pin])
+        self.assertEqual(r['status'], 'FAIL')
+        self.assertIn('U1 Pin 3', r['note'])
+        self.assertEqual(self.erc([{**pin, 'excluded': True}])['status'], 'PASS')              # a person excluded it in KiCad
+        with mock.patch.object(rc.pcb_tool, 'kicad_cli', side_effect=rc.pcb_tool.Bad('kicad-cli not found')):
+            self.assertEqual(self.run_gate()[1]['Electrical rules']['status'], 'UNVERIFIED')
+
+    @unittest.skipUnless(shutil.which('kicad-cli'), 'kicad-cli not installed')
+    def test_electrical_rules_with_the_real_kicad(self):
+        (self.root / 'hw' / 'board.kicad_sch').write_text('(kicad_sch (version 20230121) (generator eeschema) (uuid 5b1c2f7e-0000-4000-8000-000000000001) (paper "A4") (lib_symbols))')
+        self.assertEqual(self.run_gate()[1]['Electrical rules']['status'], 'PASS')
+        (self.root / 'hw' / 'board.kicad_sch').write_text('not a schematic')
+        self.assertEqual(self.run_gate()[1]['Electrical rules']['status'], 'FAIL')
 
     def test_only_the_marked_task_may_be_open(self):
         """A task was once taken for the release because its title held the word."""
@@ -231,7 +273,6 @@ class ReleaseCheckTest(unittest.TestCase):
         self.assertEqual(self.run_gate()[1]['Worksheet design/convertors/3v3.toml']['status'], 'UNVERIFIED')
 
     def test_the_schematic_is_compared_with_its_table(self):
-        (self.root / 'hw').mkdir()
         (self.root / 'design' / 'connections.toml').write_text('nonsense = 1\n')
         self.assertEqual(self.run_gate()[1]['Schematic']['status'], 'UNVERIFIED')         # no netlist
         (self.root / 'hw' / 'x.net').write_text('(export (version "E") (components) (nets))')
@@ -263,11 +304,11 @@ class ReleaseCheckTest(unittest.TestCase):
 
     def test_flagged_part_and_incomplete_package(self):
         (self.root / 'design' / 'parts.md').write_text('| Q2 | EXQ3001-T | rev A | NRND |\n')
-        (self.root / 'fab' / 'board-pos.csv').unlink()
+        (self.root / 'fab' / 'positions.csv').unlink()
         _, rows, _ = self.run_gate()
         self.assertEqual(rows['Parts']['status'], 'UNVERIFIED')
-        self.assertEqual(rows['Package']['status'], 'FAIL')
-        self.assertIn('missing: placement', rows['Package']['note'])
+        self.assertEqual(rows['Package files']['status'], 'FAIL')
+        self.assertIn('missing: placement', rows['Package files']['note'])
 
     def test_missing_items_are_never_pass(self):
         empty = tempfile.TemporaryDirectory()

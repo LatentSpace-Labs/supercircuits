@@ -65,6 +65,10 @@ KEYS = {
     'register.bits': None,
     'question': 'about question built who',
 }
+RANGES = {     # kinds of worksheet.UNITS; every other number has to be 0 or more
+    'any': 'constant.value setting.min setting.max setting.default setting.hard_min setting.hard_max setting.required_min '
+           'setting.required_max setting.enum.* register.min register.max register.scale register.enum.*',
+}
 TYPES = {'u8': (0, 255), 'i8': (-128, 127), 'u16': (0, 65535), 'i16': (-32768, 32767),
          'u32': (0, 2**32 - 1), 'i32': (-2**31, 2**31 - 1), 'f32': (-3.4e38, 3.4e38)}
 WORDS = {'u32': 2, 'i32': 2, 'f32': 2}
@@ -491,7 +495,7 @@ def main(argv=None):
     ap.add_argument('--write', metavar='FILE.md', help='also put the tables into this text')
     a = ap.parse_args(argv)
     try:
-        d = worksheet.read(a.file, KEYS)
+        d = worksheet.read(a.file, KEYS, RANGES)
         limits, pnote = load_policy(a.policy)
         P.update(limits)
         s = check(d)

@@ -113,6 +113,80 @@ class Corners(unittest.TestCase):
         self.assertAlmostEqual(rows['on-time at Vin max']['value'], 330.7, places=1)
 
 
+class CanItWork(unittest.TestCase):
+    """The template, changed one line at a time. Its losses: 76 and 32 mohm in the switches, 20 mohm in the inductor, 3 A."""
+    TEXT = (ROOT / 'templates' / 'converter.toml').read_text()
+
+    def sheet(self, *changes):
+        text = self.TEXT
+        for old, new in changes:
+            self.assertIn(old, text)
+            text = text.replace(old, new, 1)
+        p = FX / '_can.toml'
+        p.write_text(text)
+        try:
+            return run(p)
+        finally:
+            p.unlink()
+
+    DUTY = 'duty needed at Vin min, full load'
+
+    def test_a_buck_below_its_output_fails_and_gets_no_sizing(self):
+        for vin in ('[2.8, 13.2]', '[2.0, 3.0]', '[3.3, 13.2]'):
+            code, rows, _ = self.sheet(('[10.8, 13.2]', vin))
+            self.assertEqual((code, rows['input above output']['status']), (1, 'FAIL'), vin)
+            self.assertNotIn('L RMS current', rows)
+
+    def test_dropout_from_the_resistances(self):
+        # D = (3.3 + 3 x 0.052) / (3.6 - 3 x 0.044) = 3.456 / 3.468 = 0.997: over 0.9, under 1.0
+        code, rows, _ = self.sheet(('[10.8, 13.2]', '[3.6, 13.2]'))
+        self.assertEqual((rows[self.DUTY]['value'], rows[self.DUTY]['status']), (0.997, 'FAIL'))
+        code, rows, _ = self.sheet(('[10.8, 13.2]', '[3.6, 13.2]'), ('dmax = 0.9 ', 'dmax = 1.0 '))
+        self.assertEqual(rows[self.DUTY]['status'], 'PASS')
+        # at 3.5 V, 3.456 / 3.368 is above 1: not even a switch that stays on is enough
+        code, rows, _ = self.sheet(('[10.8, 13.2]', '[3.5, 13.2]'), ('dmax = 0.9 ', 'dmax = 1.0 '))
+        self.assertEqual((rows[self.DUTY]['value'], rows[self.DUTY]['status']), (None, 'FAIL'))
+
+    def test_minimum_off_time(self):
+        # 1 - 400 ns x 550 kHz = 0.78; at 4.5 V the stage needs 3.456 / 4.368 = 0.791
+        rows = self.sheet(('[10.8, 13.2]', '[4.5, 13.2]'), ('dmax = 0.9 ', 'toff_min = 400e-9 '))[1]
+        self.assertEqual((rows[self.DUTY]['value'], rows[self.DUTY]['status']), (0.791, 'FAIL'))
+
+    def test_an_unknown_duty_limit_or_loss_is_not_a_pass(self):
+        self.assertEqual(self.sheet(('dmax = 0.9 ', '# '))[1][self.DUTY]['status'], 'UNVERIFIED')
+        self.assertEqual(self.sheet(('dcr_hot = 0.02', ''))[1][self.DUTY]['status'], 'UNVERIFIED')
+
+    BOOST = (('"buck" ', '"boost" '), ('vout = 3.3', 'vout = 12'), ('iout_max = 3.0', 'iout_max = 1.0'), ('[10.8, 13.2]', '[4.5, 5.5]'))
+
+    def test_boost(self):
+        # x = 1 - D from 12 x^2 - (4.5 + 0.044) x + 0.096 = 0: x = 0.3563, D = 0.644
+        rows = self.sheet(*self.BOOST)[1]
+        self.assertEqual((rows[self.DUTY]['value'], rows[self.DUTY]['status']), (0.644, 'PASS'))
+        rows = self.sheet(*self.BOOST[:3], ('[10.8, 13.2]', '[4.5, 13.2]'))[1]
+        self.assertEqual(rows['input below output']['status'], 'FAIL')
+        # 0.6 ohm in the inductor: 4.544^2 = 20.6 is less than 4 x 12 x 0.676 = 32.4, so no duty cycle reaches 12 V
+        rows = self.sheet(*self.BOOST, ('dcr_hot = 0.02', 'dcr_hot = 0.6'))[1]
+        self.assertEqual((rows[self.DUTY]['value'], rows[self.DUTY]['status']), (None, 'FAIL'))
+
+    def test_boost_on_time_near_the_output(self):
+        # (1 - 11.5 / 12) / 550 kHz = 75.8 ns, needs 125 ns
+        change = (*self.BOOST[:3], ('[10.8, 13.2]', '[4.5, 11.5]'))
+        r = self.sheet(*change)[1]['on-time at Vin max']
+        self.assertEqual((r['value'], r['status']), (75.8, 'FAIL'))
+        self.assertEqual(self.sheet(*change, ('dmax = 0.9 ', 'dmax = 0.9\nskips_cycles = "below 0.4 V at COMP" # '))[1]['on-time at Vin max']['status'], 'INFO')
+
+    def test_a_limit_that_no_row_uses_is_named(self):
+        r = self.sheet(('dmax = 0.9 ', 'dmax = 0.9\nskips_cycles = "yes" # '))[1]['values that no row uses']
+        self.assertEqual(r['status'], 'UNVERIFIED')
+        self.assertIn('controller.skips_cycles', r['note'])
+
+    def test_full_load_must_fit_under_the_lowest_current_limit(self):
+        # 3 A and half of 1.463 A ripple: 3.73 A
+        name = 'current limit above the peak it must allow'
+        self.assertEqual(self.sheet(('# ilim_peak_min = 4.2', 'ilim_peak_min = 3.5'))[1][name]['status'], 'FAIL')
+        self.assertEqual(self.sheet(('# ilim_peak_min = 4.2', 'ilim_peak_min = 4.2'))[1][name]['status'], 'PASS')
+
+
 class Flyback(unittest.TestCase):
     FLY = ('topology = "flyback"\nvin = [16, 32]\nvin_transient = 50\nvout = 12\niout_max = 0.5\nfsw = 100e3\nefficiency = 0.8\n{top}'
            '[transformer]\nlp = 10e-6\ntol = 0\nns_np = 0.5\nisat_hot = 6\nirms_rated = 3\n[controller]\nton_min = 300e-9\nilim_peak_max = 5\n'

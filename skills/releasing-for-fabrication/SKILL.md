@@ -38,21 +38,22 @@ release_check.py --root . --rev <x>        fix what fails, record the decisions,
 | Ledger | `ledger_check.py --policy` re-run: 0 errors; each warning resolved or accepted | last week's output |
 | Approval | `design/design.md` says who approved it and when | "they liked it" |
 | Worksheets | every domain worksheet re-run by its checker: 0 FAIL; UNVERIFIED rows sourced or accepted | the design review saying it passed |
-| Schematic | `sch_tool.py check` on a netlist exported now: equal to the connection table; ERC clean | "nothing changed since" |
+| Schematic | `sch_tool.py check` on a netlist exported now: equal to the connection table | "nothing changed since" |
+| Electrical rules | KiCad's ERC run now by `release_check.py`: 0 errors, each warning looked at; without KiCad you run it by hand | "it was clean before the last edit" |
 | Board | `pcb_tool.py check`: 0 FAIL; each UNVERIFIED line answered or accepted | a DRC run before the last edit |
 | Plan | every task done with evidence; no open ruling items. Only a task that says `Gate: release` may be open | "we know about that one" |
 | Decisions | every choice the agent logged is accepted or changed by a named person | "nobody objected" |
-| Reviews | each stage's file has a dated sign-off; every Blocker and Major has one closing word as its Status: closed, fixed, resolved, waived, accepted, done | a review in chat; "to be fixed" |
+| Reviews | each stage's file has a dated sign-off that approves, and "rejected" fails it; every Blocker and Major has one closing word as its Status: closed, fixed, resolved, waived, accepted, done | a review in chat; "to be fixed" |
 | Changes | changelog section for this revision; silkscreen revision matches | notes on a saved step, commit messages |
 | Parts | parts.md: datasheet revision, lifecycle and stock queried this week, alternates; nothing NRND/EOL/TBD | part numbers recognised from memory |
-| Package | Gerber, drill, stackup, fab notes, BOM with DNP, placement, assembly drawing, all exported from the saved revision; hash recorded | files exported at different times |
+| Package | Gerber, drill, stackup, fab notes, BOM with DNP, placement, assembly drawing, all exported from the saved revision; `package_check.py` read them and they match the board and BOM; hash recorded | files exported at different times |
 | Test | the test plan names every requirement ID, and you read that each test proves its requirement; fixtures and equipment ready | "we'll test at bring-up" |
 
 The **Fixture** line is a reminder, not a gate, unless the person asked for a fixture. "later" or "not asked": offer it once in the report, with your
 recommendation and which pads are missing for it (designing-test-fixtures). After the order the board cannot get them. Do not wait for the answer.
 
 `release_check.py` re-runs the lines it can and marks the rest UNVERIFIED; it never shows
-PASS for something missing. Lines it cannot see (ERC, fab notes content, stock this week, and the schematic or
+PASS for something missing. Lines it cannot see (fab notes content, stock this week, and the schematic or
 board when they have no `design/connections.toml` or `design/board.toml`) you check by hand and record with the source and date.
 
 **Package from KiCad**, from the saved revision into one folder, zones filled and `pcb_tool.py check` (or DRC) run just before it was saved.

@@ -1,6 +1,6 @@
 # Supercircuits process reference
 
-Version 0.30.0 (beta), 2026-12-27. A formatted version of this document is in [process-guide.html](process-guide.html).
+Version 0.31.0 (beta), 2026-12-28. A formatted version of this document is in [process-guide.html](process-guide.html).
 
 Supercircuits is a set of 34 agent skills and 24 command-line tools for electronics design. It applies a stage-gated process: an engineer approves the architecture, the design and the plan, the agent executes the plan against machine-run checks, and an engineer decides disposition and release.
 
@@ -59,7 +59,7 @@ The plan is a set of tasks with explicit dependencies. Each task record contains
 | Output | Files the task writes | Required |
 | Verification | Pass criterion, stated as a limit, count or named sign-off | Required |
 | Blocks | Dependent task IDs | Required |
-| Check | One shell command, run by `plan_tool.py done` | For any task that can be checked by script |
+| Check | One command, run by `plan_tool.py done`. The plugin's own checks run without a shell; any other command needs `trust` once | For any task that can be checked by script |
 | Expect | Text the check output must contain | Optional |
 | Consumes, Produces | Named ledger values passed between tasks; compared by `scan` | Recommended |
 | Skill, If it fails | Governing skill; fallback options in order | Recommended |
@@ -81,7 +81,7 @@ Blocks: T9, T12
 
 ### Task states
 
-`plan_tool.py` is the only writer of task state. `done` executes the check command, stores its output in `design/work/`, and refuses to close the task on failure.
+`plan_tool.py` is the only writer of task state. `done` executes the check command, stores its output in `design/work/`, and refuses to close the task on failure. A command that is not one of the plugin's own checks runs only after a named person has trusted the project folder on that computer (`plan_tool.py trust`), because a plan can come from somebody else.
 
 | State | Condition | Successors |
 |---|---|---|
@@ -127,7 +127,7 @@ Tiers are relative to the models available in the environment.
 
 ## Verification tools
 
-Each domain worksheet is a TOML file evaluated by a dedicated checker at worst-case corners against `design/policy.toml`. Input values need a cited source. A missing value is never taken as zero: its row is UNVERIFIED, and so is a default used in its place. A key that the checker does not read is rejected with the nearest known name, so a misspelled value cannot drop out of a result. The tools require Python 3.11 or later and no third-party packages.
+Each domain worksheet is a TOML file evaluated by a dedicated checker at worst-case corners against `design/policy.toml`. Input values need a cited source. A missing value is never taken as zero: its row is UNVERIFIED, and so is a default used in its place. A key that the checker does not read is rejected with the nearest known name, so a misspelled value cannot drop out of a result. A value that is not possible, such as a negative current or an efficiency above 1, is rejected too. The tools require Python 3.11 or later and no third-party packages.
 
 | Result | Meaning |
 |---|---|
@@ -137,7 +137,7 @@ Each domain worksheet is a TOML file evaluated by a dedicated checker at worst-c
 
 | Tool | Input | Evaluates | Outside its scope |
 |---|---|---|---|
-| `converter_check.py` | `design/converters/<rail>.toml` | Buck and boost stages in CCM and flyback stages at worst-case input, inductance and current limit; pole, zero and crossover placement | Phase and gain margin |
+| `converter_check.py` | `design/converters/<rail>.toml` | Whether the stage can make its output at all (input against output, duty and minimum times); then buck and boost stages in CCM and flyback stages at worst-case input, inductance and current limit; pole, zero and crossover placement | Phase and gain margin |
 | `gate_drive_check.py` | `design/drives/<stage>.toml` | Gate loop, Miller-induced turn-on, bootstrap droop, pulsed-current stage by its type of current control | Vgs at the device pins |
 | `hv_emc_check.py` | `design/hv-emc.toml` | Creepage and clearance against entered limits, altitude factor, resistor strings, input filter, emission estimates | Which standard applies |
 | `protection_check.py` | `design/protection.toml` | Clamps, fuses, surge stoppers and ESD paths against each stated threat | Test levels |
@@ -158,7 +158,8 @@ Each domain worksheet is a TOML file evaluated by a dedicated checker at worst-c
 | `pcb_tool.py` | `design/board.toml` | Generates the KiCad board: outline, fab rules, placement, copper, silkscreen; runs an external autorouter; checks the finished board against KiCad DRC, the netlist, the distance constraints, the inductance of fast loops, track widths and the silkscreen rules | Footprint against the part drawing, connector orientation, placement quality, zone necks |
 | `rev_tool.py` | Project folder | Saves revisions and steps as folders with checksums; compares and restores them. For projects without git | Merging two people's edits |
 | `doc_check.py` | `docs/*.md` | Citation tags and values against the specification, ledger and reports | Prose |
-| `release_check.py` | Whole project | Revision, design approval, ledger, worksheets, schematic and board against their tables, plan, decisions, reviews, changes, parts, package, requirement IDs named in the test plan | Fabrication file content |
+| `release_check.py` | Whole project | Revision, design approval, ledger, worksheets, schematic and board against their tables, KiCad's electrical rules check, plan, decisions, reviews, changes, parts, package, requirement IDs named in the test plan | Fab notes, stackup |
+| `package_check.py` | Fabrication folder, KiCad board, BOM | Gerber, drill, parts and placement files are readable; layers, outline, hole count and parts equal the board and the BOM | Copper shapes; the fab's own rules |
 
 ## Skill reference
 
@@ -247,6 +248,7 @@ Scripts are in `<plugin>/scripts/` and are run with `python3` from the project r
 plan_tool.py lint                     # structure and pass criteria
 plan_tool.py scan                     # file and value conflicts between tasks
 plan_tool.py status                   # task states, open items, decisions awaiting review
+plan_tool.py trust --by "J. Smith"    # this project's own commands may run on this computer
 plan_tool.py start T4
 plan_tool.py done T4 --evidence "footprint checked against drawing, p.12"
 plan_tool.py stop T6 --kind verification --reason "margin 3 dB, limit 6 dB"
@@ -291,7 +293,7 @@ rev_tool.py list | diff B | restore T3
 ### Release
 
 ```
-release_check.py --root . --checks-only            # ledger, worksheets, schematic, board
+release_check.py --root . --checks-only            # ledger, worksheets, schematic, electrical rules, board
 release_check.py --root . --rev B --package fab/rev-B
 ```
 
@@ -303,7 +305,7 @@ release_check.py --root . --rev B --package fab/rev-B
 | Requirements to routed board | One complete run on a made-up high-voltage supply: 222 parts, 556 pins matching the connection table, 0 ERC errors. Not a releasable design: open rulings and unverified values remain, and the routing needs a layout engineer. Its 22 findings led to version 0.25.0; the run has not been repeated with it. |
 | Pulsed current stage | One run on a nanosecond pulse driver, requirements to schematic with simulation of the pulse stage. It exposed a rise-time check that passed designs that were too slow, corrected in version 0.26.0 and confirmed against ngspice. Nothing has been built. |
 | Subagent execution | In the complete run, independent reviewers found real design faults, but the work was slow and one worker blocked the session. The background and time-budget scheme that replaced it has not yet been run on a plan. |
-| Command-line tools | 414 unit tests. Those that need KiCad, ngspice or numpy are skipped where these are not installed. |
+| Command-line tools | 477 unit tests. Those that need KiCad, ngspice or numpy are skipped where these are not installed; one of the two jobs on GitHub runs them all. |
 | Board layout | A 13-part and a 123-part example, on two and four layers, taken from netlist to 0 violations in KiCad 10 DRC. No board has been fabricated. |
 | Test fixture | Checked against one routed board. It found supply nets without a reachable pad and mounting holes that accept the board turned round. No fixture has been built or proven. |
 | Release, bring-up | Not exercised end to end with the current process. |

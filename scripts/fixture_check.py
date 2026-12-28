@@ -62,6 +62,9 @@ KEYS = {
     'step': 'name kind net nets do wait read ask by scale expect limits unit error seconds finds covers go_on',
     'proven': 'by date record',
 }
+RANGES = {     # kinds of worksheet.UNITS; every other number has to be 0 or more
+    'any': 'probe.at pin.at support.at step.expect step.limits',
+}
 
 
 # ---- the board ------------------------------------------------------------------------------------------------
@@ -562,7 +565,7 @@ def main(argv=None):
         if a.what == 'points':
             print(points(a.file))
             return 0
-        d = worksheet.read(a.file, KEYS)
+        d = worksheet.read(a.file, KEYS, RANGES)
         limits, pnote = load_policy(a.policy)
         P.update(limits)
         x, s = check(d, Path(a.file).resolve().parent, a.what == 'access')
