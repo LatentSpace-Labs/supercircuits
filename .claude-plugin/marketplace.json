@@ -1,7 +1,12 @@
 {
   "name": "latentspace-hardware",
-  "owner": { "name": "LatentSpace" },
+  "owner": { "name": "LatentSpace Labs" },
   "plugins": [
-    { "name": "supercircuits", "source": "./", "description": "An agentic skills framework and engineering methodology for electrical, electronics, power electronics and embedded systems" }
+    {
+      "name": "supercircuits",
+      "displayName": "Supercircuits",
+      "source": "./",
+      "description": "An open-source engineering framework for AI-assisted electronics, power electronics, PCB and embedded systems design. Structured engineering workflows, physics-based calculations, deterministic verification and design traceability."
+    }
   ]
 }
