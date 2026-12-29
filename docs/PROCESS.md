@@ -1,6 +1,6 @@
 # Supercircuits process reference
 
-Version 0.33.1 (beta), 2026-12-28. A formatted version of this document is in [process-guide.html](process-guide.html).
+Version 0.34.0 (beta), 2026-12-29. A formatted version of this document is in [process-guide.html](process-guide.html).
 
 Supercircuits is a set of 34 agent skills and 24 command-line tools for electronics design. It applies a stage-gated process: an engineer approves the architecture, the design and the plan, the agent executes the plan against machine-run checks, and an engineer decides disposition and release.
 

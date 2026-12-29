@@ -40,6 +40,8 @@ lint:  FAIL a pin the symbol has and the table does not (or the reverse), a net 
        with no value; UNVERIFIED a part with no MPN, footprint or pin source; DRAWING what would make
        the sheets hard to read (these do not fail).
 build: refuses a table that fails lint. Writes a first page and one file per sheet, with the wires drawn.
+       The first page is a block diagram: a box per sheet and what runs between them. The figures of a sheet
+       stand in columns, read down, then across, on the smallest paper that holds them.
        Figures are lettered A, B, ... through the whole schematic. The parts of `path` stand on one line and
        their nets are wires, supplies too; what hangs on them hangs below. Elsewhere supplies are symbols,
        up, and grounds point down. A net that leaves the figure is an arrow that says where it goes
@@ -60,6 +62,7 @@ Exit codes: 0 pass, 1 any FAIL, 2 bad input, 3 only UNVERIFIED. Python 3.11+, st
 """
 import argparse
 import hashlib
+import itertools
 import math
 import os
 import re
@@ -517,7 +520,13 @@ FONT = ['effects', ['font', ['size', 1.27, 1.27]]]
 PAPERS = (('A4', 297.0, 210.0), ('A3', 420.0, 297.0), ('A2', 594.0, 420.0), ('A1', 841.0, 594.0))
 SIZES = tuple(q for p in PAPERS for q in (p, (p[0], p[2], p[1], 'portrait')))
 WIDEST = 260.0               # wider than this, a figure is hard to read on an A4 page
-TITLE_BLOCK = 38.0           # height kept free for the title block
+TITLE_BLOCK = (122.0, 48.0)  # width and height kept free at the bottom right for the title block, border included
+MARGIN, GAP = 16.0, 12.0     # from the edge of the paper to a figure, and between two figures, mm
+NOTE = 1.13                  # width of a letter of a note, mm
+NOTE_WIDTHS = (110, 90, 72)  # letters in a line of notes: shorter lines only where the page needs it
+
+
+HEAD = 6                     # height of a figure's title, in units
 
 
 def font(size=1.27, *style):
@@ -592,26 +601,31 @@ def figures_of(t):
     return {b: ('' if i < 26 else chr(64 + i // 26)) + chr(65 + i % 26) for i, b in enumerate(names)}
 
 
-def goes_to(t, blocks, syms):
-    """where(block, net): where a net of this figure comes from or goes to, in words. A part and its figure, not every pin."""
-    fig = figures_of(t)
-    home = {ref: b for b, refs in blocks.items() for ref in refs}
+def sources(t, refs, syms):
+    """source(net): the part that drives a net, if one does. And the pins of each net, and the types of the pins."""
     pins = {n: [x.split('.') for x in v] for n, v in table_nets(t).items()}
-    types = {ref: {r[0]: r[2] for rows in units_of(syms[ref]).values() for r in rows} for ref in home}
+    types = {ref: {r[0]: r[2] for rows in units_of(syms[ref]).values() for r in rows} for ref in refs}
     board = t.get('board', {})
 
     def source(net):
-        """The part that drives a net, if one does."""
         nodes = pins.get(net, [])
         for r, p in nodes:
             if types[r].get(p) in ('output', 'power_out'):
                 return r
         if draw.is_power(net, board):
             for kind in ('L', 'F', 'FB', *(['J'] if net in board.get('driven', []) else [])):     # any other connector takes the supply
-                for r, _ in nodes:
-                    if re.fullmatch(kind + r'\d+', r):
-                        return r
+                found = [r for r in dict.fromkeys(r for r, _ in nodes) if re.fullmatch(kind + r'\d+', r)]
+                if found and (kind != 'J' or len(found) == 1):                  # of several connectors, nobody can tell which one feeds it
+                    return found[0]
         return None
+    return source, pins, types
+
+
+def goes_to(t, blocks, syms):
+    """where(block, net): where a net of this figure comes from or goes to, in words. A part and its figure, not every pin."""
+    fig, board = figures_of(t), t.get('board', {})
+    home = {ref: b for b, refs in blocks.items() for ref in refs}
+    source, pins, _ = sources(t, home, syms)
 
     def rank(ref):
         return (ref.startswith('TP'), not re.match(r'(U|Q|J|P|K|SW)\d', ref), -len(t['parts'][ref]['pins']), draw.span([ref]))
@@ -642,13 +656,62 @@ def wrap(text, width):
     return out + [line] if line else out
 
 
-def sheet_items(fig, t, syms, name, path, tag, notes, title, top=0, flags=()):
-    """KiCad items of one drawn block. path: this sheet in the hierarchy. top: where the figure starts on the page, in units.
-    flags: nets whose supply flag stands here. Returns items, used symbols, width and height that the page needs, mm."""
+def note_lines(fig, notes, chars):
+    b = fig['box']
+    return [ln for n in notes for ln in wrap(n, max(chars, int((b[2] - b[0]) * draw.U / NOTE)))]
+
+
+def size_of(fig, notes, title, chars):
+    """Width and height of a figure with its title and notes, mm."""
+    b, lines = fig['box'], note_lines(fig, notes, chars)
+    wide = max([mm(math.ceil(b[2]) - math.floor(b[0])), 1.8 * len(title)] + [NOTE * len(ln) for ln in lines])
+    return wide, mm(HEAD + math.ceil(b[3]) - math.floor(b[1])) + 5 + 2.4 * len(lines)
+
+
+def columns(sizes, w, h):
+    """[(room, corners)] for figures on a page of w x h mm, read down, then across, clear of the title block: every way that fits.
+    The space that is left is shared out; room is the smallest share, mm."""
+    n, out = len(sizes), []
+    for cols in range(1, min(n, 4) + 1):
+        for cut in itertools.combinations(range(1, n), cols - 1):
+            groups = [range(a, b) for a, b in zip((0, *cut), (*cut, n))]
+            wide = [max(sizes[i][0] for i in g) for g in groups]
+            spare = w - 2 * MARGIN - sum(wide) - GAP * (cols - 1)
+            for step in (spare / (cols + 1), 0) if spare >= 0 else ():         # evenly, or as far left as it goes, away from the title block
+                spots, xs = [], [MARGIN + step * (k + 1) + sum(wide[:k]) + GAP * k for k in range(cols)]
+                floors = [h - (TITLE_BLOCK[1] if x + cw > w - TITLE_BLOCK[0] else MARGIN) for x, cw in zip(xs, wide)]
+                shares = [(f - MARGIN - sum(sizes[i][1] for i in g) - GAP * (len(g) - 1)) / (len(g) + 1) for f, g in zip(floors, groups)]
+                room = [spare / (cols + 1), *shares]
+                for g, x, share in zip(groups, xs, shares):
+                    y = MARGIN + min(24, *shares)             # the columns start at one height
+                    for i in g:
+                        spots.append((x, y))
+                        y += sizes[i][1] + GAP + min(18, share)
+                if min(room) >= 0:
+                    out.append((min(room), spots))
+                    break
+    return out
+
+
+def page_for(options):
+    """The smallest paper that holds the figures, and there the layout with the most even space; from 10 mm on, long lines of notes and
+    few columns are worth more. options: {letters in a line: sizes}."""
+    for p in SIZES:
+        found = [(min(10, round(room, 1)), chars, spots) for chars, sizes in options.items() for room, spots in columns(sizes, p[1], p[2])]
+        if found:
+            _, chars, spots = max(found, key=lambda f: f[0])
+            return p, chars, spots
+    chars, sizes = next(iter(options.items()))                # one column on paper made for it
+    w, h = max(841.0, max(q[0] for q in sizes) + 2 * MARGIN), max(594.0, sum(q[1] + GAP for q in sizes) + MARGIN + TITLE_BLOCK[1])
+    return ('User', w, h), chars, columns(sizes, w, h)[0][1]
+
+
+def sheet_items(fig, t, syms, name, path, tag, notes, title, chars, left=0, top=0, flags=()):
+    """KiCad items of one drawn block. path: this sheet in the hierarchy. chars: letters in a line of notes.
+    left, top: the corner of the figure on the page, in units. flags: nets whose supply flag stands here. Returns items and used symbols."""
     parts, libs, items = t['parts'], {}, []
     b = fig['box']
-    note_lines = [ln for n in notes for ln in wrap(n, max(110, int((b[2] - b[0]) * draw.U / 1.05)))]
-    ox, oy = round(20 / draw.U) - math.floor(b[0]), top + round(30 / draw.U) - math.floor(b[1])
+    ox, oy = left - math.floor(b[0]), top + HEAD - math.floor(b[1])
 
     def at(x, y):
         return mm(x + ox), mm(y + oy)
@@ -735,12 +798,12 @@ def sheet_items(fig, t, syms, name, path, tag, notes, title, top=0, flags=()):
         px, py = at(*fig['rails'][net])
         libs[flag[1]] = flag
         items.append(flag_item(flag, px, py, f'#FLG{tag:02d}{i + 1:02d}', name, path, True))
-    text(title, 20, mm(top) + 23, 2.0, 'left', 'bold')
-    y = mm(b[3] + oy) + 9
-    for ln in note_lines:
-        text(ln, 20, round(y, 2), 1.27)
+    text(title, mm(left), round(mm(top) + 1.5, 2), 2.0, 'left', 'bold')
+    y = mm(b[3] + oy) + 5
+    for ln in note_lines(fig, notes, chars):
+        text(ln, mm(left), round(y, 2), 1.27)
         y += 2.4
-    return items, libs, (mm(b[2] - b[0]) + 40, y)
+    return items, libs
 
 
 def flag_item(flag, x, y, ref, name, path, quiet=False):
@@ -793,13 +856,166 @@ def prepare(t, syms, blocks, where, flags):
     return syms, jobs
 
 
+def links_of(t, syms, pages):
+    """What runs between the sheets: {(sheet, sheet): {'supply': nets, 'signal': nets, 'open': nets}}, from the first to the second; open:
+    neither side is known to drive it. And {sheet: supplies it takes from another sheet}. Grounds are left out."""
+    board, order = t.get('board', {}), list(pages)
+    page = {b: s for s, group in pages.items() for b in group}
+    home = {ref: page[b] for b, refs in blocks_of(t).items() for ref in refs}
+    source, pins, types = sources(t, home, syms)
+    links, takes = {}, {}
+    for net, nodes in pins.items():
+        kind = draw.is_power(net, board)
+        here = sorted({home[r] for r, _ in nodes}, key=order.index)
+        if kind == 'ground' or len(here) < 2 or NC.match(net):
+            continue
+        src = source(net)
+        first = home[src] if src else None
+        if not first:                                         # a net that only one sheet reads comes from the other ones
+            reads = [s for s in here if any(home[r] == s and types[r].get(p) == 'input' for r, p in nodes)]
+            first = next(s for s in here if s not in reads) if len(reads) == len(here) - 1 else None
+        if kind:
+            for s in here:
+                if s != first:
+                    takes.setdefault(s, []).append(net)
+        if first:
+            for s in here:
+                if s != first:
+                    links.setdefault((first, s), {}).setdefault('supply' if kind else 'signal', []).append(net)
+        elif not kind:
+            hub = max(here, key=lambda s: sum(home[r] == s and re.match(r'U\d', r) is not None for r, _ in nodes))
+            for s in here:
+                if s != hub:
+                    links.setdefault((hub, s), {}).setdefault('open', []).append(net)
+    return links, takes
+
+
+def front_plan(pages, links):
+    """The middle sheet of the block diagram, and the sheets at its left and right, top down. The middle one shares the most signals."""
+    names = list(pages)
+    weight = {s: sum(len(n) for k, v in links.items() if s in k for w, n in v.items() if w != 'supply') for s in names}
+    hub = max(names, key=lambda s: weight[s])
+    rest = [s for s in names if s != hub]
+    if len(rest) < 2:
+        return hub, rest, []
+    pairs = {frozenset(k) for k in links if hub not in k and any(w != 'supply' for w in links[k])}
+    flow = {s: sum(len(n) for n in links.get((s, hub), {}).values()) - sum(len(n) for w, n in links.get((hub, s), {}).items() if w != 'open') for s in rest}
+
+    def apart(col):
+        return sum(p <= set(col) and abs(col.index(min(p)) - col.index(max(p))) > 1 for p in pairs)
+    best = None
+    masks = range(2 ** len(rest)) if len(rest) <= 9 else [sum(1 << i for i in range(0, len(rest), 2))]
+    for m in masks:
+        left, right = [s for i, s in enumerate(rest) if m >> i & 1], [s for i, s in enumerate(rest) if not m >> i & 1]
+        cost = 4 * abs(len(left) - len(right)) + sum(flow[s] < 0 for s in left) + sum(flow[s] > 0 for s in right) + 0.1 * bool(rest[0] in right)
+        cost += 3 * sum(len(p & set(left)) == 1 for p in pairs)
+        if best is None or cost < best[0]:
+            best = cost, left, right
+    cols = [min(itertools.permutations(c), key=apart) if len(c) <= 6 else c for c in best[1:]]
+    return hub, list(cols[0]), list(cols[1])
+
+
+BOX, HUB, BLUE, RED = 62.0, 50.0, (0, 0, 132, 1), (150, 0, 0, 1)      # widths of the boxes of the first page, mm; colours of its arrows
+
+
+def front_page(t, name, pages, letters, links, takes):
+    """The first page as a block diagram: a box per sheet, and what runs between them. Returns items, {sheet: (x, y, w, h)}, paper and the
+    height from which the page is free at the left."""
+    info, items = t.get('blocks', {}), []
+    number = {s: i + 2 for i, s in enumerate(pages)}
+    hub, left, right = front_plan(pages, links)
+    beside = {frozenset(p) for col in (left, right) for p in zip(col, col[1:])}
+
+    def text(words, x, y, size=1.2, just='left', *style):
+        items.append(['text', Q(words), ['at', round(x, 2), round(y, 2), 0], font(size, *style) + [['justify', just]], ['uuid', uid(name, 'root', words, x, y)]])
+
+    def line(points, colour, solid=False):
+        items.append(['polyline', ['pts', *(['xy', round(a, 2), round(b, 2)] for a, b in points)], ['stroke', ['width', 0.25], ['type', 'solid'], ['color', *colour]],
+                      ['fill', *([['type', 'color'], ['color', *colour]] if solid else [['type', 'none']])], ['uuid', uid(name, 'root', 'line', *points[0], *points[-1], solid)]])
+
+    def arrow(x0, y0, x1, y1, kind):
+        colour = RED if kind == 'supply' else BLUE
+        line([(x0, y0), (x1, y1)], colour)
+        if kind != 'open':
+            d = math.hypot(x1 - x0, y1 - y0)
+            ux, uy = (x1 - x0) / d, (y1 - y0) / d
+            a, b = (x1 - 2.4 * ux - uy, y1 - 2.4 * uy + ux), (x1 - 2.4 * ux + uy, y1 - 2.4 * uy - ux)
+            line([(x1, y1), a, b, (x1, y1)], colour, True)
+
+    def between(a, b):
+        """[(from, to, kind, nets)] of two sheets."""
+        return [(p, q, kind, nets) for p, q in ((a, b), (b, a)) for kind, nets in links.get((p, q), {}).items()]
+
+    def words_of(s):
+        """[(line, bold)] in the box of a sheet."""
+        group, wide = pages[s], int((HUB if s == hub else BOX) / 1.12) - 2
+        out = [f'Sheet {number[s]}']
+        for b in group:
+            out += wrap(f'Figure {letters[b]}: {b}', wide)
+        if len(group) == 1 and info.get(group[0], {}).get('purpose'):
+            out += wrap(info[group[0]]['purpose'], wide)[:3]
+        if s != hub and takes.get(s):
+            out += wrap('Supplies: ' + ', '.join(takes[s]), wide)
+        for o in pages:                                       # what no arrow shows
+            if hub not in (s, o) and o != s and frozenset((s, o)) not in beside:
+                for p, q, kind, nets in between(s, o):
+                    if kind != 'supply' and p == s:
+                        out += wrap(f'{", ".join(nets)} {"to" if kind == "signal" else "shared with"} sheet {number[o]}', wide)
+        return out
+    words = {s: words_of(s) for s in pages}
+    paper = 0
+    while True:
+        p = PAPERS[paper]
+        lane = (p[1] - 26 - (2 if right else 1) * BOX - HUB) / (2 if right else 1) if left else 0
+        lane = min(lane, 110)
+        chars = max(16, int((lane - 6) / 1.05))
+        runs = {s: [(*r, wrap(', '.join(r[3]), chars)) for r in between(s, hub)] for s in left + right}
+        need = {s: max(3.0 * len(words[s]) + 3, sum(2.2 * len(r[4]) + 3 for r in runs[s]) + 3, 15) for s in pages if s != hub}
+        steps = {(a, b): [(*r, wrap(', '.join(r[3]), 40)) for r in between(a, b) if r[2] != 'supply'] for col in (left, right) for a, b in zip(col, col[1:])}
+        gaps = {k: 9 + sum(2.2 * len(r[4]) + 1 for r in v) for k, v in steps.items()}
+        tall = [sum(need[s] for s in col) + sum(gaps[k] for k in zip(col, col[1:])) for col in (left, right)]
+        top, room = 42.0, [p[2] - 42 - 20, p[2] - 42 - TITLE_BLOCK[1] - 2]
+        if all(a <= b for a, b in zip(tall, room)) or paper == len(PAPERS) - 1:
+            break
+        paper += 1
+    boxes, low = {}, max(*tall, 3.0 * len(words[hub]) + 3, 20, min(95, 45 * max(len(left), len(right))))
+    x_hub = 13 + (BOX + lane if left else 0)
+    for col, high, x in ((left, tall[0], 13), (right, tall[1], x_hub + HUB + lane)):
+        y, more = top, min(32, (min(low, room[1]) - high) / max(1, len(col) - 1)) if high < low else 0
+        for i, s in enumerate(col):
+            boxes[s] = x, y, BOX, need[s]
+            for (p_, q_, kind, nets, lines), k in zip(runs[s], range(len(runs[s]))):
+                yy = y + 1.5 + sum(2.2 * len(r[4]) + 3 for r in runs[s][:k]) + 2.2 * len(lines) + 1.5
+                near, far = (x + BOX, x_hub) if x < x_hub else (x, x_hub + HUB)
+                arrow(*((near, yy, far, yy) if p_ == s else (far, yy, near, yy)), kind)
+                for j, ln in enumerate(lines):
+                    text(ln, min(near, far) + 3, yy - 1.3 - 2.2 * (len(lines) - 1 - j), 1.1)
+            y += need[s]
+            if i + 1 < len(col):
+                gap = gaps[s, col[i + 1]] + more
+                for k, (p_, q_, kind, nets, lines) in enumerate(steps[s, col[i + 1]]):
+                    xx = x + BOX - 6 - 5 * k
+                    arrow(*((xx, y, xx, y + gap) if p_ == s else (xx, y + gap, xx, y)), kind)
+                    for j, ln in enumerate(lines):
+                        text(ln, x + BOX - 3 - 5 * len(steps[s, col[i + 1]]), y + 2.5 + 2.2 * (j + sum(len(r[4]) for r in steps[s, col[i + 1]][:k])) + k, 1.1, 'right')
+                y += gap
+    foot = max([b[1] + b[3] for b in boxes.values()] + [top + 3.0 * len(words[hub]) + 3, top + 20])
+    boxes[hub] = x_hub, top, HUB, foot - top
+    for s, (x, y, _, _) in boxes.items():
+        for k, ln in enumerate(words[s]):
+            text(ln, x + 2, y + 3.2 + 3 * k, 1.2)
+    if len(pages) > 1:
+        text('An arrow comes from the part that drives the net (red: a supply). A line without an arrow: the pin types do not tell.', 13, 33, 1.0)
+    return items, boxes, PAPERS[paper], max(boxes[s][1] + boxes[s][3] for s in [hub, *left])
+
+
 def build(t, syms, name):
-    """{file name: s-expression}: a first page that lists the sheets, then the sheets with their figures. And what to tell the person."""
+    """{file name: s-expression}: a first page with a block diagram of the sheets, then the sheets with their figures. And what to tell the person."""
     board, info = t.get('board', {}), t.get('blocks', {})
     root, blocks, letters, pages = uid(name, 'root'), blocks_of(t), figures_of(t), pages_of(t)
     where = goes_to(t, blocks, syms)
-    files, own, said, front = {}, {}, [], []
-    x, y = 25.0, 45.0
+    files, own, said = {}, {}, []
+    front, boxes, size, y = front_page(t, name, pages, letters, *links_of(t, syms, pages))
 
     def head(ident, paper, title):
         return ['kicad_sch', ['version', 20230121], ['generator', 'supercircuits'], ['uuid', ident],
@@ -819,52 +1035,45 @@ def build(t, syms, name):
         file, sheet = f'{name}-{slug(sheet_title)}.kicad_sch', uid(name, 'sheet', sheet_title)
         if file in files:
             raise Bad(f'sheets {sheet_title!r} and another one give the same file name {file}: rename one')
-        items, libs, wide, top, bottom = [], {}, 0, 0, 0
-        for title in group:
-            fig, notes = figs[title], [str(n) for n in info.get(title, {}).get('notes', [])]
+        items, libs = [], {}
+        words = {b: [str(n) for n in info.get(b, {}).get('notes', [])] for b in group}
+        heads = {b: f'Figure {letters[b]}: {b}' for b in group}
+        paper, chars, spots = page_for({c: [size_of(figs[b], words[b], heads[b], c) for b in group] for c in NOTE_WIDTHS})
+        for title, (left, top) in zip(group, spots):
+            fig = figs[title]
             mine = [n for n in flags if n in fig['rails']]
             flags = [n for n in flags if n not in mine]
-            got, used, (w, bottom) = sheet_items(fig, t, syms, name, f'/{root}/{sheet}', list(blocks).index(title) + 2, notes, f'Figure {letters[title]}: {title}', top, mine)
+            got, used = sheet_items(fig, t, syms, name, f'/{root}/{sheet}', list(blocks).index(title) + 2, words[title], heads[title], chars,
+                                    int(left / draw.U), int(top / draw.U), mine)
             items += got
             libs.update(used)
-            wide, top = max(wide, w), math.ceil((bottom - 12) / draw.U)
             said.append((title, len(blocks[title]), fig['by_name'], letters[title], sheet_title, mm(fig['box'][2] - fig['box'][0])))
-        high = bottom + TITLE_BLOCK
-        paper = next((p for p in SIZES if wide <= p[1] and high <= p[2]), ('User', max(wide, 841.0), max(high, 594.0)))
         own.update({k: v for k, v in libs.items() if k.startswith('project:')})
         files[file] = [*head(uid(name, 'file', sheet_title), paper, sheet_title), ['lib_symbols', *libs.values()], *items]
-        if x + 80 > 280:
-            x, y = 25.0, y + 34
-        front.append(['sheet', ['at', x, y], ['size', 76, 16], ['stroke', ['width', 0.2], ['type', 'solid']], ['fill', ['color', 0, 0, 0, 0.0]], ['uuid', sheet],
-                      ['property', Q('Sheetname'), Q(sheet_title), ['at', x, y - 0.8, 0], font(1.5, 'bold') + [['justify', 'left', 'bottom']]],
-                      ['property', Q('Sheetfile'), Q(file), ['at', x, y + 16.6, 0], font(1.0) + [['justify', 'left', 'top']]],
+        x, top, w, h = boxes[sheet_title]
+        front.append(['sheet', ['at', round(x, 2), round(top, 2)], ['size', round(w, 2), round(h, 2)], ['stroke', ['width', 0.2], ['type', 'solid']], ['fill', ['color', 0, 0, 0, 0.0]], ['uuid', sheet],
+                      ['property', Q('Sheetname'), Q(sheet_title), ['at', round(x, 2), round(top - 0.8, 2), 0], font(1.5, 'bold') + [['justify', 'left', 'bottom']]],
+                      ['property', Q('Sheetfile'), Q(file), ['at', round(x, 2), round(top + h + 0.6, 2), 0], font(1.0) + [['justify', 'left', 'top'], 'hide']],
                       ['instances', ['project', Q(name), ['path', Q('/' + root), ['page', Q(str(i + 2))]]]]])
-        if len(group) == 1:
-            words = [f'Figure {letters[group[0]]}, sheet {i + 2}'] + wrap(info.get(group[0], {}).get('purpose', ''), 62)[:3]
-        else:
-            words = [f'Sheet {i + 2}'] + [f'Figure {letters[b]}: {b}' for b in group][:4]
-        for k, ln in enumerate(words):
-            front.append(['text', Q(ln), ['at', x + 2, y + 3.2 + 3 * k, 0], font(1.2) + [['justify', 'left']], ['uuid', uid(name, 'root', sheet_title, k)]])
-        x += 84
-    y += 40
+    y += 16
     flag = flag_symbol()
     if any(k == flag[1] for f in files.values() for s in kids(f, 'lib_symbols') for k in [z[1] for z in kids(s, 'symbol')]):
         own[flag[1]] = flag
     if flags:
         own[flag[1]] = flag
-        front.append(['text', Q('Supply flags: tell the rule check that these nets are fed from a connector, or feed no supply pin'), ['at', 25, y - 8, 0],
+        front.append(['text', Q('Supply flags: tell the rule check that these nets are fed from a connector, or feed no supply pin'), ['at', 13, round(y - 7, 2), 0],
                       font(1.2) + [['justify', 'left']], ['uuid', uid(name, 'root', 'flags')]])
-    x = snap(30)
+    x = snap(17)
     y = snap(y)
     for i, net in enumerate(flags):
         ref, w = f'#FLG{i + 1:02d}', snap(text_len(net) + 6)
-        if x + w > 280:
-            x, y = snap(30), y + snap(10)
+        if x + w > size[1] - TITLE_BLOCK[0]:
+            x, y = snap(17), y + snap(10)
         front.append(flag_item(flag, x, y, ref, name, '/' + root))
         front.append(['global_label', Q(net), ['shape', 'passive'], ['at', x, y, 0], FONT + [['justify', 'left']], ['uuid', uid(name, ref, 'label')]])
         x = round(x + w, 4)
-    front.append(['text', Q(board.get('title', name)), ['at', 25, 28, 0], font(3.5, 'bold') + [['justify', 'left']], ['uuid', uid(name, 'root', 'title')]])
-    size = next((p for p in PAPERS if y + 45 <= p[2]), PAPERS[-1])
+    front.append(['text', Q(board.get('title', name)), ['at', 13, 25, 0], font(3.5, 'bold') + [['justify', 'left']], ['uuid', uid(name, 'root', 'title')]])
+    size = next((p for p in PAPERS if p[1] >= size[1] and y + 14 <= p[2]), PAPERS[-1])
     files[f'{name}.kicad_sch'] = [*head(root, size, 'Sheets'),
                                   ['lib_symbols', *([flag] if flags else [])], *front, ['sheet_instances', ['path', Q('/'), ['page', Q('1')]]]]
     return files, own, said

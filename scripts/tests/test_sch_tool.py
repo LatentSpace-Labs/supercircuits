@@ -1,12 +1,13 @@
 """Run: python3 -m unittest discover -s scripts/tests   (from the plugin root)
 Uses box symbols and a tiny made-up library, so KiCad is not needed. If kicad-cli is installed, one
 test also has KiCad read the drawing back."""
-import io, shutil, subprocess, sys, tempfile, unittest
+import io, random, shutil, subprocess, sys, tempfile, unittest
 from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
+import sch_draw as sd  # noqa: E402
 import sch_tool as st  # noqa: E402
 
 LIB = '''(kicad_symbol_lib (version 20220914) (generator test)
@@ -344,6 +345,82 @@ notes = ["U2 runs from 3.3 V."]
         for driven, want in ((['VIN'], 'to fig. A, B'), (['+24V'], 'from J2, fig. B')):
             t = {'board': {'driven': driven}, 'parts': parts, 'blocks': {}}
             self.assertEqual(st.goes_to(t, blocks, {r: x['pins'] for r, x in parts.items()})('Far', '+24V'), want)
+
+    def test_of_several_connectors_none_is_named_as_the_source(self):
+        t = {'board': {'driven': ['+24V']}, 'parts': {r: {'pins': {'1': '+24V'}} for r in ('J1', 'J2', 'C1')}}
+        old = st.units_of
+        self.addCleanup(setattr, st, 'units_of', old)
+        st.units_of = lambda pins: {1: [(p, '', 'passive') for p in pins]}
+        syms = {r: x['pins'] for r, x in t['parts'].items()}
+        self.assertIsNone(st.sources(t, t['parts'], syms)[0]('+24V'))
+        del t['parts']['J2']
+        self.assertEqual(st.sources(t, t['parts'], syms)[0]('+24V'), 'J1')
+
+    def test_figures_never_touch_each_other_or_the_title_block(self):
+        rnd = random.Random(1)
+        for _ in range(300):
+            sizes = [(rnd.uniform(30, 200), rnd.uniform(20, 120)) for _ in range(rnd.randint(1, 7))]
+            (_, w, h, *_), _, spots = st.page_for({110: sizes})
+            rects = [(x, y, x + a, y + b) for (x, y), (a, b) in zip(spots, sizes)]
+            title = (w - st.TITLE_BLOCK[0], h - st.TITLE_BLOCK[1], w, h)
+            for i, a in enumerate(rects):
+                self.assertTrue(a[0] >= st.MARGIN - .01 and a[1] >= st.MARGIN - .01 and a[2] <= w - st.MARGIN + .01 and a[3] <= h - st.MARGIN + .01)
+                for b in [*rects[i + 1:], title]:
+                    self.assertFalse(a[0] < b[2] - .01 and b[0] < a[2] - .01 and a[1] < b[3] - .01 and b[1] < a[3] - .01, (sizes, spots))
+            self.assertEqual(spots, sorted(spots))            # read down, then across
+
+    def test_two_small_figures_stand_side_by_side_on_a4(self):
+        paper, _, spots = st.page_for({110: [(110, 90), (110, 90)]})
+        self.assertEqual(paper[0], 'A4')
+        self.assertEqual(len(paper), 3)                       # landscape
+        self.assertEqual(spots[0][1], spots[1][1])
+        self.assertEqual(st.page_for({110: [(250, 150)]})[0][0], 'A3')
+
+    def test_a_loose_part_goes_into_free_space_first(self):
+        run = {**sd.small_drawing(), 'box': (0, 0, 10, 10), 'power': [(0, 0, 'supply', '+5V')]}
+        fig, boxes, solid = sd.small_drawing(), [(0, 0, 60, 20), (0, 20, 30, 40)], [(0, 0, 60, 20), (0, 20, 30, 40)]
+        sd.put(fig, boxes, solid, run)
+        self.assertEqual(sd.union(boxes), (0, 0, 60, 40))     # the free corner is large enough
+        x, y = fig['power'][0][:2]
+        self.assertTrue(x >= 32 and y >= 22)
+        for _ in range(4):
+            sd.put(fig, boxes, solid, run)
+        for i, a in enumerate(boxes):
+            for b in boxes[i + 1:]:
+                self.assertFalse(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3])
+
+    def test_the_first_page_shows_what_runs_between_the_sheets(self):
+        self.line()
+        code, out = self.build()
+        self.assertEqual(code, 0, out)
+        t = st.load_table(self.table)
+        tree = st.parse(self.out.read_text())
+        self.assertTrue(st.kids(tree, 'polyline'))
+        words = ' '.join(x[1] for x in st.kids(tree, 'text'))
+        nets = {n for n, v in st.table_nets(t).items() if len({t['parts'][x.split('.')[0]]['block'] for x in v}) > 1 and n not in ('GND', 'NC')}
+        self.assertTrue(nets)
+        for n in nets:
+            self.assertIn(n, words)
+
+    def test_the_boxes_of_the_first_page_stay_apart(self):
+        rnd = random.Random(2)
+        for n in range(1, 13):
+            pages = {f'Sheet {i}': [f'Block {i}'] for i in range(n)}
+            links = {}
+            for _ in range(2 * n if n > 1 else 0):
+                a, b = rnd.sample(list(pages), 2)
+                links.setdefault((a, b), {}).setdefault(rnd.choice(['signal', 'supply', 'open']), []).append(f'NET_{rnd.randint(1, 99)}')
+            items, boxes, paper, _ = st.front_page({'parts': {}}, 'x', pages, {f'Block {i}': 'A' for i in range(n)}, links, {})
+            self.assertEqual(set(boxes), set(pages))
+            rects = [(x, y, x + w, y + h) for x, y, w, h in boxes.values()]
+            for i, a in enumerate(rects):
+                self.assertTrue(a[2] < paper[1] - 10 and a[3] < paper[2] - 10, (n, a, paper))
+                for b in [*rects[i + 1:], (paper[1] - 118, paper[2] - 46, paper[1], paper[2])]:
+                    self.assertFalse(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3], (n, a, b))
+            words = ' '.join(x[1] for x in items if x[0] == 'text')
+            for kinds in links.values():
+                for net in (x for k, v in kinds.items() if k != 'supply' for x in v):
+                    self.assertIn(net, words)
 
     def test_a_big_part_shows_the_pins_in_use(self):
         self.line()

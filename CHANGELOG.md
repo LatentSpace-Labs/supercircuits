@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.34.0
+Schematics that use the page. The run of S76 showed half-empty sheets and small print; a schematic drawn without the skills read as well or better.
+- **Figures stand side by side** where the page allows, on the smallest paper that holds them. The space that is left is shared out, and only the
+  corner of the title block is kept free instead of a strip across the page. In the three test boards every sheet now fits on A4.
+- **Decoupling capacitors, supply units of amplifiers and test points** stand in free space of the figure or beside it, not in a row far below it.
+- **The first page is a block diagram**: a box per sheet, with the nets that run between them and an arrow away from the part that drives them.
+- A supply that several connectors share is not labelled "from J.." any more: nobody can tell which one feeds it.
+- `sch_doc.py` cuts figures that stand side by side out of a sheet.
+
+What existing projects will see: `sch_tool.py build` places figures anew; the connections do not change. A sheet that somebody edited by hand is still
+not overwritten.
+
 ## 0.33.1
 Scenarios S66 to S76 run for the first time, with and without the skills: [results](evals/results/2026-12-28-s66-s76-opus-5.6.md).
 - `kicad_netlist.py bom` has a `Rating` column. Before, tolerance and dielectric were lost once they had moved from the value to `rating`.
