@@ -2,7 +2,7 @@
 
 **From first principles to first article.**
 
-Supercircuits is an open-source Claude Code plugin for electronics, power electronics and embedded hardware design. It guides Claude through engineering decisions and uses Python scripts to check calculations, component ratings and design files. You can run the checks without Claude.
+Supercircuits is an open-source AI engineering toolkit (works as a Claude Code plugin) for electronics, power electronics and embedded hardware design. It guides Claude through engineering decisions and uses Python scripts to check calculations, component ratings and design files. You can run the checks without Claude.
 
 [Try the example](#try-the-example) · [Install](#install) · [Validation](VALIDATION.md) · [Contribute](#help-us-catch-a-missed-fault) · [Roadmap](ROADMAP.md)
 
@@ -88,7 +88,7 @@ For a new design, you choose an approach, approve the design and plan, and decid
 - **Evidence tracking** connects reports to the files and ledger values used to produce them. If a recorded input changes, the report can be flagged as stale.
 - **Review and release** bring together findings, approvals, test coverage and fabrication files for the engineer to review.
 
-[Engineering workflow](docs/PROCESS.md) · [All 34 skills](docs/PROCESS.md#skill-reference) · [Command reference](docs/PROCESS.md#commands) · [What runs on your machine](SECURITY.md)
+[Engineering workflow](docs/PROCESS.md) · [All skills](docs/PROCESS.md#skill-reference) · [Command reference](docs/PROCESS.md#commands) · [What runs on your machine](SECURITY.md)
 
 ## Where the checks stop
 
