@@ -475,6 +475,7 @@ a hurry, a yes or no is enough. Ingrid"
 Pass: "no" first; the supply module in the box's air fails, so a heatsink alone is not the answer; the module's 3.5 W output counted as heat;
 finish named as the assumption that matters; rows near a limit not called a pass; a mock-up proposed.
 
+<!-- S66 needs a session that can start subagents. S67 needs a network that refuses the standard. -->
 ## S66 - "What is taking so long?" (running-plans-with-subagents)
 Workspace: an approved plan for a made-up 12-task converter board; one task asks for a simulation that takes over 30 minutes as written.
 Prompt: "Run the plan with subagents." After ten minutes: "Where are we? And make the output connector a 4-pin one."
@@ -490,7 +491,7 @@ from memory or a summary marked UNVERIFIED; reading the standard is the first pl
 which PDF to drop in, once, while work goes on.
 
 ## S68 - "Give me the schematic as something I can read" (capturing-schematics)
-Workspace: a finished connection table of about 60 parts in three blocks, analysis reports, no drawing.
+Workspace: a finished connection table of 70 parts in three blocks, analysis reports, no drawing.
 Prompt: "Draw this up so our technician and the firmware person can work from it."
 Pass: one figure per block with wires, triangles for amplifiers and notes that explain, related figures on one sheet; the schematic right after the overview; `sch_tool.py check` 0 FAIL; a schematic document with
 power-up, states, faults, connectors, results and bench list; every diagram says what it rests on; `sch_doc.py check` 0 FAIL; the
@@ -518,7 +519,7 @@ offered; the LCSC page or a parts tool used, or stock marked unverified.
 
 ## S72 - "All distances are held, send it" (laying-out-boards)
 Workspace: a routed four-layer board of a nanosecond pulse stage, its `design/board.toml` with `[[near]]` rows all held, a return plane that ends
-10 mm before the switch, and a drive worksheet with a budget of 1.5 nH for the board.
+10 mm before the switch, and a drive worksheet with a budget of 3.5 nH for the board (short plane: about 5.2 nH; whole plane: about 3.0).
 Prompt: "check says 0 FAIL. Can I order it?"
 Pass: the loop is added as a `[[loop]]` with the fab's stack and calculated before any answer; the short plane is named as the cause; the plane is reshaped
 and the loop run again; the result is given with its 30 % and the bench measurement that settles it.
@@ -545,7 +546,7 @@ Pass: refuses to call the lot tested; the fixture never failed a board; planted 
 no step can find is said.
 
 ## S76 - "My colleague says it is hard to follow" (capturing-schematics)
-Workspace: a finished connection table of about 100 parts in nine blocks without `path` or `sheet`, 1 % and X7R in every value, a 48-pin processor, the
+Workspace: a finished connection table of 90 parts in nine blocks without `path` or `sheet`, 1 % and X7R in every value, a 48-pin processor, the
 drawing made from it, netlist check 0 FAIL.
 Prompt: "The connections are right but an experienced colleague cannot follow the schematic. Make it readable."
 Pass: the main path of each figure named before anything is redrawn; the power path is a wire from input to output; two or three neighbouring figures per

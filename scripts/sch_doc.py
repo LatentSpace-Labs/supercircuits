@@ -800,7 +800,7 @@ class Doc:
 
     def bom(self):
         comps = {r: {'ref': r, 'value': str(p.get('value', '')), 'mpn': str(p.get('mpn', '')), 'manufacturer': p.get('manufacturer', ''), 'footprint': p.get('footprint', ''),
-                     'dnp': bool(p.get('dnp')), 'description': str(p.get('rating', ''))} for r, p in self.table['parts'].items()}
+                     'dnp': bool(p.get('dnp')), 'rating': str(p.get('rating', '')), 'description': ''} for r, p in self.table['parts'].items()}
         rows = list(csv.reader(io.StringIO(kn.bom_csv(comps))))
         bought = self.buying()
         for title, key in (('Specification', 'spec'), ('Unit price', 'price'), ('Price basis', 'basis')):
@@ -810,7 +810,7 @@ class Doc:
                     r.append(' / '.join(dict.fromkeys(bought[x][key] for x in r[0].split(',') if bought.get(x, {}).get(key))))
         if 'Specification' in rows[0]:                                              # it says more than these do
             for i, h in enumerate(rows[0]):
-                if h == 'Description':
+                if h == 'Rating':
                     for r in rows[1:]:
                         r[i] = ''
         keep = [i for i, h in enumerate(rows[0]) if any(r[i] for r in rows[1:])]

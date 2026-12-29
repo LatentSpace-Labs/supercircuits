@@ -334,6 +334,17 @@ notes = ["U2 runs from 3.3 V."]
         self.assertIn('"Figure B: Processor"', text)
         self.assertIn('fig. B', text)
 
+    def test_a_supply_comes_from_a_connector_only_if_the_board_says_so(self):
+        parts = {'J1': {'block': 'In', 'pins': {'1': 'VIN'}}, 'Q1': {'block': 'In', 'pins': {'1': 'VIN', '2': '+24V'}},
+                 'J2': {'block': 'Out', 'pins': {'1': '+24V'}}, 'C1': {'block': 'Far', 'pins': {'1': '+24V'}}}
+        blocks = {'In': ['J1', 'Q1'], 'Out': ['J2'], 'Far': ['C1']}
+        old = st.units_of
+        self.addCleanup(setattr, st, 'units_of', old)
+        st.units_of = lambda pins: {1: [(p, '', 'passive') for p in pins]}
+        for driven, want in ((['VIN'], 'to fig. A, B'), (['+24V'], 'from J2, fig. B')):
+            t = {'board': {'driven': driven}, 'parts': parts, 'blocks': {}}
+            self.assertEqual(st.goes_to(t, blocks, {r: x['pins'] for r, x in parts.items()})('Far', '+24V'), want)
+
     def test_a_big_part_shows_the_pins_in_use(self):
         self.line()
         self.assertEqual(self.build()[0], 0)
