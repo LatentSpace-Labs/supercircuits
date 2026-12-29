@@ -1,4 +1,4 @@
-# Example for scripts/pcb_tool.py: a made-up relay node, inputs in evals/fixtures/relay-node.
+# Example for plugin/scripts/pcb_tool.py: a made-up relay node, inputs in evals/fixtures/relay-node.
 # Relay node rev A - every layout decision. Millimetres from the top left corner. Constraint numbers (LC-n): layout-constraints.md
 [board]
 file = "hw/relay-node.kicad_pcb"

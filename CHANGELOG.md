@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.35.0
+Ready for the Claude plugin directory. The skills, the checkers and their results have not changed.
+- **The plugin has its own folder, `plugin/`**: skills, scripts, templates and the hook. Tests, evaluation runs, examples and the cloud setup stay in the
+  repository and are no longer installed with it. The tests are in `tests/`, and the skill zips are built with `tools/package_skills.py`.
+- **The session hook is a short shell script** that prints the starter skill and needs no Python.
+- `SUPERCIRCUITS_OFF` is gone. To keep the starter out of a project, turn the plugin off there ([how](docs/INSTALL.md#check-that-it-works)).
+- An icon, and a README that says what runs on your machine.
+
+What existing projects will see: nothing in the designs. An installed plugin updates as before. In a clone, the checkers are now in `plugin/scripts/`.
+
 ## 0.34.0
 Schematics that use the page. The run of S76 showed half-empty sheets and small print; a schematic drawn without the skills read as well or better.
 - **Figures stand side by side** where the page allows, on the smallest paper that holds them. The space that is left is shared out, and only the

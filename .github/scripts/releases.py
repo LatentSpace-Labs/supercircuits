@@ -3,7 +3,7 @@
     python3 .github/scripts/releases.py --list        what would be released, and from which commit
     python3 .github/scripts/releases.py               create them with the gh command (GH_TOKEN, contents: write)
 
-A version belongs to the first commit on the main line whose .claude-plugin/plugin.json names it. Its notes are its section of
+A version belongs to the first commit on the main line whose plugin.json names it. Its notes are its section of
 CHANGELOG.md. The newest version also gets the skill zips for claude.ai. Newest first: an old version that
 GitHub refuses (its token may not tag a commit with other workflow files) gives a warning and does not hold up the new one.
 """
@@ -16,6 +16,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+MANIFESTS = 'plugin/.claude-plugin/plugin.json', '.claude-plugin/plugin.json'      # the second: before 0.35.0
 
 
 def notes(changelog):
@@ -31,8 +32,9 @@ def out(*cmd):
 def commits():
     """{version: the first commit of the main line that has it}"""
     found = {}
-    for sha in out('git', 'rev-list', '--first-parent', '--reverse', 'HEAD', '--', '.claude-plugin/plugin.json').split():
-        found.setdefault(json.loads(out('git', 'show', f'{sha}:.claude-plugin/plugin.json'))['version'], sha)
+    for sha in out('git', 'rev-list', '--first-parent', '--reverse', 'HEAD', '--', *MANIFESTS).split():
+        there = out('git', 'ls-tree', '--name-only', '-r', sha, '--', *MANIFESTS).split()
+        found.setdefault(json.loads(out('git', 'show', f'{sha}:{there[-1]}'))['version'], sha)
     return found
 
 
@@ -42,7 +44,7 @@ def main(argv):
         for v in reversed(text):
             print(f'{v}  {where.get(v, "no commit has this version")[:10]}  {len(text[v].splitlines())} lines of notes')
         return 0
-    newest = json.loads((ROOT / '.claude-plugin' / 'plugin.json').read_text())['version']
+    newest = json.loads((ROOT / MANIFESTS[0]).read_text())['version']
     if newest not in text:
         sys.exit(f'CHANGELOG.md has no section for {newest}')
     there = set(out('gh', 'release', 'list', '--limit', '1000', '--json', 'tagName', '--jq', '.[].tagName').split())
@@ -51,7 +53,7 @@ def main(argv):
             note, files = Path(tmp) / 'notes.md', []
             note.write_text(text[v] + '\n', encoding='utf-8')
             if v == newest:
-                out(sys.executable, 'scripts/package_skills.py', '--out', f'{tmp}/zips')
+                out(sys.executable, 'tools/package_skills.py', '--out', f'{tmp}/zips')
                 files = [f'{tmp}/supercircuits-{v}-claude-ai-skills.zip']
                 with zipfile.ZipFile(files[0], 'w') as z:
                     for f in sorted(Path(tmp, 'zips').glob('*.zip')):

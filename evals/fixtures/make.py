@@ -17,7 +17,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-SCRIPTS = ROOT / 'scripts'
+SCRIPTS = ROOT / 'plugin' / 'scripts'
 R0603, C0603, C1210 = 'Resistor_SMD:R_0603_1608Metric', 'Capacitor_SMD:C_0603_1608Metric', 'Capacitor_SMD:C_1210_3225Metric'
 
 
@@ -278,10 +278,10 @@ def board(folder, route=True):
 
 def fixture_records(folder):
     """S75: a fixture that passes its check on a small board, and 40 boards tested with --engineering"""
-    sys.path[:0] = [str(SCRIPTS), str(SCRIPTS / 'tests')]
+    sys.path[:0] = [str(SCRIPTS), str(ROOT / 'tests')]
     import fixture_run
     import test_fixture_check as sample
-    text = (ROOT / 'templates' / 'fixture.toml').read_text()
+    text = (ROOT / 'plugin' / 'templates' / 'fixture.toml').read_text()
     text = re.sub(r'^# (?!design/).*\n', '', text, flags=re.M).replace('PLACEHOLDER: ', 'fixture drawing FX-7 rev A, ').replace('192.0.2.10', 'psu-3').replace('USB0::0x0000::0x0000::INSTR', 'TCPIP::dmm-2::INSTR')
     text = text.replace('hw/example.kicad_pcb', '../hw/sensor-hub.kicad_pcb').replace('example controller', 'sensor hub')
     text = text.replace('at = [4, 4]', 'at = [5, 5]').replace('at = [96, 40]', 'at = [90, 45]').replace('at = [50, 20]', 'at = [30, 25]')

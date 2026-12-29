@@ -5,7 +5,7 @@
     {
       "name": "supercircuits",
       "displayName": "Supercircuits",
-      "source": "./",
+      "source": "./plugin",
       "description": "An open-source engineering framework for AI-assisted electronics, power electronics, PCB and embedded systems design. Structured engineering workflows, physics-based calculations, deterministic verification and design traceability."
     }
   ]

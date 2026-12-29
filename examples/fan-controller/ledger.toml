@@ -1,6 +1,6 @@
 # Design ledger for the fan controller example (a made-up board).
 # One place for every number the BOM, the schematic and the models share.
-# Run: python3 scripts/ledger_check.py --bom examples/fan-controller/bom.csv --ledger examples/fan-controller/ledger.toml --policy examples/fan-controller/policy.toml
+# Run: python3 plugin/scripts/ledger_check.py --bom examples/fan-controller/bom.csv --ledger examples/fan-controller/ledger.toml --policy examples/fan-controller/policy.toml
 
 [params.R_sense]
 value = 0.02           # ohm: 10 A limit = 2.0 V trip / (gain 10 x 0.02 ohm)

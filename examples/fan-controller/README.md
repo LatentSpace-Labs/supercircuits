@@ -6,7 +6,7 @@ ledger disagree in two places on purpose, the way real designs drift between rev
 Every part number here is fictional.
 
 ```
-python3 scripts/ledger_check.py --bom examples/fan-controller/bom.csv \
+python3 plugin/scripts/ledger_check.py --bom examples/fan-controller/bom.csv \
     --ledger examples/fan-controller/ledger.toml --policy examples/fan-controller/policy.toml
 python3 examples/fan-controller/model.py
 ```
@@ -17,5 +17,5 @@ Expected checker result: 2 errors, 4 warnings (exit 1).
 - adc_codes: model.py assumes a 12-bit ADC; U3 has a 14-bit ADC
 
 Warnings: risk words on Q2 (NRND) and U7 (optional), designator gaps C11 and U6.
-`scripts/tests/test_ledger_check.py` asserts this result. The files are also the fixtures for
+`tests/test_ledger_check.py` asserts this result. The files are also the fixtures for
 the eval scenarios (see `evals/setup.sh`).
