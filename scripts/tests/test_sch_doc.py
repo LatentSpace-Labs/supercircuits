@@ -256,6 +256,17 @@ class DocTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn('kicad-cli is not installed', out)
 
+    def test_figures_beside_each_other_are_cut_apart(self):
+        def text(words, x, y):
+            return ['text', words, ['at', str(x), str(y), '0']]
+        tree = ['kicad_sch', text('Figure A: One', 20, 20), text('Figure B: Two', 21, 100), text('Figure C: Three', 160, 20)]
+        for x, y in ((40, 40), (40, 120), (180, 40), (200, 150)):
+            tree.append(['wire', ['pts', ['xy', str(x), str(y)], ['xy', str(x + 5), str(y)]]])
+        got = dict(sd.figures_on(tree))
+        self.assertEqual(list(got), ['One', 'Two', 'Three'])
+        self.assertEqual({k: sd.drawn_box(tree, a) for k, a in got.items()}, {'One': (37, 37, 48, 43), 'Two': (37, 117, 48, 123), 'Three': (177, 37, 208, 153)})
+        self.assertEqual(sd.figures_on(['kicad_sch']), [(None, sd.EVERYWHERE)])
+
     @unittest.skipUnless(shutil.which('kicad-cli'), 'kicad-cli not installed')
     def test_the_whole_document_with_drawn_sheets(self):
         (self.d / 'hw/b.kicad_sch').unlink()

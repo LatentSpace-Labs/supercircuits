@@ -3,7 +3,7 @@
 Input: the parts of one block with their symbols and nets. Output: where each symbol goes, the wires between
 them, supply and ground symbols, net names, and tags for the nets that leave the block. The rules it follows are
 those of a hand-drawn sheet: signals run left to right, supplies point up, grounds point down, a part that goes
-to ground hangs from its signal, decoupling stands in a row of its own, and wires meet only at a dot.
+to ground hangs from its signal, decoupling stands in a group of its own in free space, and wires meet only at a dot.
 
 Positions are found by a seeded search, so the same table gives the same drawing. A table can fix any part
 (`at`, `rot`, `mirror`); the rest is arranged around it. A net that cannot be wired without touching another
@@ -904,6 +904,124 @@ def along(items, steps, links, tags, kinds):
     return {n: [ln for ln in v if ln[0] != ln[1]] for n, v in lines.items()}
 
 
+def small_drawing():
+    return {k: [] for k in ('symbols', 'wires', 'dots', 'power', 'names', 'nc', 'captions')}
+
+
+def bank_runs(cells, up, down, limit, parts, syms, body_of, board):
+    """Parts between the same two supplies, on one rail, in rows of at most `limit` units: each a small drawing of its own."""
+    plan, out = [], []
+    for ref, unit, rows in cells:
+        part = parts[ref]
+        top = next(r for r in rows if part['pins'][r[0]] == up)
+        rot = {270: 0, 90: 180, 0: 270, 180: 90}[int(top[5]) % 360]
+        v = symbol_view(rows, body_of(syms[ref], unit), part, ref, '', {}, rot)
+        if v['pins'][top[0]][2] != 90:
+            v = symbol_view(rows, body_of(syms[ref], unit), part, ref, '', {}, (rot + 180) % 360)
+        plan.append((ref, unit, v, top[0], next(r[0] for r in rows if r is not top)))
+    while plan:
+        g, boxes, stops, x = small_drawing(), [], [], 0
+        g['power'].append((0, 0, 'supply', up))
+        serves = {}
+        while plan:
+            ref, unit, v, tp, bp = plan[0]
+            step = math.ceil(v['box'][2] - v['core'][0] + 2)
+            if stops and x + step > limit:
+                break
+            plan.pop(0)
+            tx, ty, _ = v['pins'][tp]
+            sx, sy = x - tx, 2 - ty
+            g['symbols'].append({'ref': ref, 'unit': unit, 'x': sx, 'y': sy, 'rot': v['rot'], 'mirror': False,
+                                 'text': (v['text'][0] + sx, v['text'][1] + sy, v['text'][2] + sx, v['text'][3] + sy), 'just': 'left', 'lines': v['lines']})
+            g['wires'].append(((x, 0), (x, 2)))
+            gx, gy, _ = v['pins'][bp]
+            if is_power(down, board) == 'ground':
+                g['power'].append((gx + sx, gy + sy, 'ground', down))
+                foot = 4
+            else:
+                g['names'].append((down, gx + sx, gy + sy, 270, 'join'))
+                foot = math.ceil(text_width(down)) + 3
+            stops.append(x)
+            boxes.append((v['box'][0] + sx, 0, v['box'][2] + sx, gy + sy + foot))
+            if parts[ref].get('at_pin'):
+                serves[str(parts[ref]['at_pin'])] = 1
+            x += step
+        g['wires'] += list(zip([(a, 0) for a in stops], [(a, 0) for a in stops[1:]]))
+        g['dots'] += [(a, 0) for a in stops[:-1]]
+        wide = text_width(up) / 2
+        b = union(boxes + [(-wide, -4, wide, 0)])
+        if serves and not out:
+            words = 'close to ' + ', '.join(sorted(serves))
+            g['captions'].append((b[0], b[3] + 1.2, words))
+            b = b[0], b[1], max(b[2], b[0] + 0.8 * text_width(words)), b[3] + 2.4
+        g['box'] = b
+        g['near'] = [r for pin in serves for r in re.findall(r'\b[A-Z]+\d+', pin)[:1]]
+        out.append(g)
+    return out
+
+
+def loose_runs(alone, limit, parts, syms, body_of, kinds, nc):
+    """Test points and holes: rows of at most `limit` units."""
+    out, x = [], 0
+    for ref, net, rows in alone:
+        v = symbol_view(rows, body_of(syms[ref], 1), parts[ref], ref, '', {})
+        wide = math.ceil(max(v['box'][2] - v['box'][0], text_width(net) + 5)) + 2
+        if not out or x + wide > limit:
+            out.append(small_drawing())
+            x = 0
+        g = out[-1]
+        sx, sy = math.ceil(x - v['box'][0]), math.ceil(-v['box'][1])
+        g['symbols'].append({'ref': ref, 'unit': 1, 'x': sx, 'y': sy, 'rot': 0, 'mirror': False, 'just': v['just'], 'lines': v['lines'],
+                             'text': (v['text'][0] + sx, v['text'][1] + sy, v['text'][2] + sx, v['text'][3] + sy)})
+        px, py, _ = v['pins'][rows[0][0]]
+        px, py = px + sx, py + sy
+        if nc.match(net):
+            g['nc'].append((px, py))
+        elif kinds.get(net) == 'ground':
+            g['power'].append((px, py, 'ground', net))
+        else:
+            g['wires'].append(((px, py), (px, py + 2)))
+            g['names'].append((net, px, py + 2, 0, 'tag'))
+        g['box'] = union([(x, 0, x + wide, py + 4)] + ([g['box']] if 'box' in g else []))
+        x += wide
+    return out
+
+
+def put(fig, boxes, solid, run, near=(), gap=2.5):
+    """Set a small group where it makes the figure grow least: in free space of the figure, beside it, or under it; near the parts it serves."""
+    q = run['box']
+    if boxes:
+        b, best = union(boxes), None
+        wide, high = q[2] - q[0], q[3] - q[1]
+        for x in range(math.ceil(b[0] - q[0]), math.ceil(b[2] + gap - q[0]) + 1):
+            for y in range(math.ceil(b[1] - q[1]), math.ceil(b[3] + gap - q[1]) + 1):
+                p = x + q[0], y + q[1], x + q[0] + wide, y + q[1] + high
+                w, h = max(b[2], p[2]) - b[0], max(b[3], p[3]) - b[1]
+                cost = max(w, 90) + 1.6 * h + 5 * max(0, w - 200)
+                cost += 0.08 * sum(math.hypot(max(c[0] - p[2], p[0] - c[2], 0), max(c[1] - p[3], p[1] - c[3], 0)) for c in near) / (len(near) or 1)
+                cost += 0.002 * (p[0] - b[0]) + 0.01 * (b[3] - p[3])                        # at the lower edge rather than in the middle
+                if best and cost >= best[0]:
+                    continue
+                if any(c[0] < p[2] + gap and p[0] - gap < c[2] and c[1] < p[3] + gap and p[1] - gap < c[3] for c in solid):
+                    continue
+                best = cost, x, y
+        dx, dy = best[1:]
+    else:
+        dx, dy = -math.floor(q[0]), -math.floor(q[1])
+    for s in run['symbols']:
+        t = s['text']
+        fig['symbols'].append({**s, 'x': s['x'] + dx, 'y': s['y'] + dy, 'text': (t[0] + dx, t[1] + dy, t[2] + dx, t[3] + dy)})
+    fig['wires'] += [((a[0] + dx, a[1] + dy), (c[0] + dx, c[1] + dy)) for a, c in run['wires']]
+    for k in ('dots', 'nc'):
+        fig[k] += [(x + dx, y + dy) for x, y in run[k]]
+    for k in ('power', 'captions'):
+        fig[k] += [(m[0] + dx, m[1] + dy, *m[2:]) for m in run[k]]
+    fig['names'] += [(m[0], m[1] + dx, m[2] + dy, *m[3:]) for m in run['names']]
+    box = q[0] + dx, q[1] + dy, q[2] + dx, q[3] + dy
+    boxes.append(box)
+    solid.append(box)
+
+
 def draw(refs, parts, syms, units_of, body_of, board, goes, tries=3, seed=1, path=(), stack=True, flags=()):
     """Arrange and wire one block. goes: {net: the pins it reaches on other sheets, in words}. path: see follow().
 
@@ -932,7 +1050,7 @@ def draw(refs, parts, syms, units_of, body_of, board, goes, tries=3, seed=1, pat
         rows_of = lambda r: next(iter(units_of(syms[r]).values()))  # noqa: E731
         nets = parts[group[0]]['pins']
         if all(kinds.get(n) for n in nets.values()) or any(len(units_of(syms[r])) > 1 or len(rows_of(r)) != 2 for r in group):
-            continue                                          # between two supplies: a row under the figure
+            continue                                          # between two supplies: a small group of its own
         views = row_views(group, parts, rows_of, lambda r: body_of(syms[r], next(iter(units_of(syms[r])))), {k: kinds.get(n) for k, n in nets.items()})
         if views:
             items.append(Item((group[0], 1), 'row', views, flow=[], rows=rows_of(group[0]), part=parts[group[0]]))
@@ -1160,87 +1278,23 @@ def draw(refs, parts, syms, units_of, body_of, board, goes, tries=3, seed=1, pat
         boxes += lines
     b = union(boxes) if boxes else (0, 0, 0, 0)
 
-    # parts between two supplies: rows under the figure, one rail each
-    x0, y = b[0], b[3] + 5 if boxes else 0
-    right = max(b[2], b[0] + 90)
-    x = x0
-    row_h = 0
+    # parts between two supplies and test points: small groups in the free space of the figure, or beside it
+    solid = taken + ink
+    for net, x, y, d, why in fig['names']:
+        if why == 'join':
+            far = text_width(net) + 3
+            solid.append({0: (x, y - 1.4, x + far, y + 1), 180: (x - far, y - 1.4, x, y + 1), 90: (x - 1.4, y - far, x + 1, y), 270: (x - 1.4, y, x + 1, y + far)}[d])
+    limit = max(60, b[2] - b[0])
+    chips = {}
+    for it in items:
+        if it.kind == 'part':
+            chips.setdefault(it.key[0], it.box())
     for (up, down), cells in banks.items():
-        width = 0
-        plan = []
-        for ref, unit, rows in cells:
-            part = parts[ref]
-            top = next(r for r in rows if part['pins'][r[0]] == up)
-            rot = {270: 0, 90: 180, 0: 270, 180: 90}[int(top[5]) % 360]
-            v = symbol_view(rows, body_of(syms[ref], unit), part, ref, '', {}, rot)
-            if v['pins'][top[0]][2] != 90:
-                v = symbol_view(rows, body_of(syms[ref], unit), part, ref, '', {}, (rot + 180) % 360)
-            plan.append((ref, unit, v, top[0], next(r[0] for r in rows if r is not top)))
-            width += math.ceil(v['box'][2] - v['core'][0] + 2)
-        first = True
-        i = 0
-        while i < len(plan):
-            if x > x0 and x + min(width, 40) > right:
-                x, y, row_h = x0, y + row_h + 3, 0
-            cx = math.ceil(x + 2)
-            rail_y = math.ceil(y + 4)
-            fig['power'].append((cx, rail_y, 'supply', up))
-            last = None
-            stops = []
-            while i < len(plan):
-                ref, unit, v, tp, bp = plan[i]
-                step = math.ceil(v['box'][2] - v['core'][0] + 2)
-                px = cx if last is None else last
-                if last is not None and px + step > right + 6:
-                    break
-                tx, ty, _ = v['pins'][tp]
-                sx, sy = px - tx, rail_y + 2 - ty
-                lines = v['lines']
-                fig['symbols'].append({'ref': ref, 'unit': unit, 'x': sx, 'y': sy, 'rot': v['rot'], 'mirror': False,
-                                       'text': (v['text'][0] + sx, v['text'][1] + sy, v['text'][2] + sx, v['text'][3] + sy), 'just': 'left', 'lines': lines})
-                fig['wires'].append(((px, rail_y), (px, rail_y + 2)))
-                gx, gy, _ = v['pins'][bp]
-                if is_power(down, board) == 'ground':
-                    fig['power'].append((gx + sx, gy + sy, 'ground', down))
-                else:
-                    fig['names'].append((down, gx + sx, gy + sy, 270, 'join'))
-                    fig['down'] = True
-                stops.append(px)
-                boxes.append((v['box'][0] + sx, rail_y - 4, v['box'][2] + sx, gy + sy + 4))
-                row_h = max(row_h, gy + sy + 4 - y)
-                last = px + step
-                i += 1
-            fig['wires'] += list(zip([(s, rail_y) for s in stops], [(s, rail_y) for s in stops[1:]]))
-            fig['dots'] += [(s, rail_y) for s in stops[:-1]]
-            serves = sorted({str(parts[c[0]]['at_pin']) for c in cells if parts[c[0]].get('at_pin')})
-            if first and serves:
-                fig['captions'].append((x, y + row_h + 1.2, 'close to ' + ', '.join(serves)))
-                row_h += 2
-            first = False
-            x = last + 3
-    if alone:
-        b = union(boxes) if boxes else (0, 0, 0, 0)
-        x, y = x0, math.ceil(b[3]) + 4
-        for ref, net, rows in alone:
-            v = symbol_view(rows, body_of(syms[ref], 1), parts[ref], ref, '', {})
-            num = rows[0][0]
-            px, py, d = v['pins'][num]
-            wide = math.ceil(max(v['box'][2] - v['box'][0], text_width(net) + 5)) + 2
-            if x > x0 and x + wide > right:
-                x, y = x0, y + 14
-            sx, sy = math.ceil(x - v['box'][0]), math.ceil(y - v['box'][1])
-            fig['symbols'].append({'ref': ref, 'unit': 1, 'x': sx, 'y': sy, 'rot': 0, 'mirror': False, 'just': v['just'], 'lines': v['lines'],
-                                   'text': (v['text'][0] + sx, v['text'][1] + sy, v['text'][2] + sx, v['text'][3] + sy)})
-            px, py = px + sx, py + sy
-            if nc.match(net):
-                fig['nc'].append((px, py))
-            elif kinds.get(net) == 'ground':
-                fig['power'].append((px, py, 'ground', net))
-            else:
-                fig['wires'].append(((px, py), (px, py + 2)))
-                fig['names'].append((net, px, py + 2, 0, 'tag'))
-            boxes.append((x, y, x + wide, py + 4))
-            x += wide
+        for run in bank_runs(cells, up, down, limit, parts, syms, body_of, board):
+            near = [chips[r] for r in run.pop('near') if r in chips]
+            put(fig, boxes, solid, run, near)
+    for run in loose_runs(alone, limit, parts, syms, body_of, kinds, nc):
+        put(fig, boxes, solid, run)
     for s in list(fig['symbols']):                            # the other parts of a stack lie under the one that is seen
         for other in stacks.get(s['ref'], [])[1:]:
             fig['symbols'].append({**s, 'ref': other, 'lines': [], 'under': s['ref']})

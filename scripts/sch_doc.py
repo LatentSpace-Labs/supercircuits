@@ -509,18 +509,21 @@ def flow(d):
 
 # ---------------------------------------------------------------- sheets
 
-def drawn_box(tree, top=-1e9, end=1e9):
-    """The part of a sheet that holds the circuit, mm: symbols, wires and labels; not titles and notes. top, end: between these heights only."""
+EVERYWHERE = (-1e9, -1e9, 1e9, 1e9)
+
+
+def drawn_box(tree, area=EVERYWHERE):
+    """The part of a sheet that holds the circuit, mm: symbols, wires and labels; not titles and notes. area: only what stands in it."""
     libs = {s[1]: s for s in st.kids(st.kids(tree, 'lib_symbols')[0], 'symbol')} if st.kids(tree, 'lib_symbols') else {}
     xs, ys = [], []
 
     def add(x, y, a=0.0, b=0.0):
         xs.extend((float(x) - a, float(x) + a))
         ys.extend((float(y) - b, float(y) + b))
-    def here(y):
-        return top <= float(y) < end
+    def here(at):
+        return area[0] <= float(at[1]) < area[2] and area[1] <= float(at[2]) < area[3]
     for s in st.kids(tree, 'symbol'):
-        if not here(st.kids(s, 'at')[0][2]):
+        if not here(st.kids(s, 'at')[0]):
             continue
         at, sym = st.kids(s, 'at')[0], libs.get(st.kids(s, 'lib_id')[0][1])
         unit = int(st.kids(s, 'unit')[0][1]) if st.kids(s, 'unit') else 1
@@ -534,17 +537,17 @@ def drawn_box(tree, top=-1e9, end=1e9):
                 add(q[1], q[2], 1.1 * len(p[2]) if p[1] != 'Reference' else 2, 1)
     for w in st.kids(tree, 'wire'):
         for p in st.kids(st.kids(w, 'pts')[0], 'xy'):
-            if here(p[2]):
+            if here(p):
                 add(p[1], p[2])
     notes = {}                                                # "to U5, fig. J" beside an arrow
     for g in st.kids(tree, 'text'):
-        if re.match(r'(to|from) ', g[1]):
+        if re.match(r'(to|from) ', g[1]) and here(st.kids(g, 'at')[0]):
             y = round(float(st.kids(g, 'at')[0][2]), 1)
             notes[y] = max(notes.get(y, 0), len(g[1]))
     for k in ('global_label', 'label', 'hierarchical_label'):
         for g in st.kids(tree, k):
             at = st.kids(g, 'at')[0]
-            if not here(at[2]):
+            if not here(at):
                 continue
             wide = max(1.1 * len(g[1]) + 5, 8 + 1.1 * len(g[1]) + 1.0 * notes.get(round(float(at[2]), 1), 0) if k == 'global_label' else 0)
             add(float(at[1]) + (wide / 2 if float(at[3]) < 180 else -wide / 2), at[2], wide / 2, 3)
@@ -552,10 +555,20 @@ def drawn_box(tree, top=-1e9, end=1e9):
 
 
 def figures_on(tree):
-    """[(title, from height, to height)] of the figures on a sheet, top down; a drawing without figure titles is one figure."""
-    at = sorted((float(st.kids(x, 'at')[0][2]), re.sub(r'^Figure [A-Z]+: ', '', x[1])) for x in st.kids(tree, 'text') if re.match(r'Figure [A-Z]+: ', x[1]))
-    ends = [y for y, _ in at[1:]] + [1e9]
-    return [(title, y, end) for (y, title), end in zip(at, ends)] or [(None, -1e9, 1e9)]
+    """[(title, area)] of the figures on a sheet, in columns, read down, then across; a drawing without figure titles is one figure."""
+    at = [(*map(float, st.kids(x, 'at')[0][1:3]), re.sub(r'^Figure [A-Z]+: ', '', x[1])) for x in st.kids(tree, 'text') if re.match(r'Figure [A-Z]+: ', x[1])]
+    cols = []
+    for x, y, title in sorted(at):
+        if not cols or x - cols[-1][0] > 25:                  # a title that somebody moved a little stays in its column
+            cols.append((x, []))
+        cols[-1][1].append((y, title))
+    out = []
+    for i, (x, col) in enumerate(cols):
+        left, right = x - 4 if i else -1e9, cols[i + 1][0] - 4 if i + 1 < len(cols) else 1e9
+        col.sort()
+        for (y, title), end in zip(col, [q[0] for q in col[1:]] + [1e9]):
+            out.append((title, (left, y, right, end)))
+    return out or [(None, EVERYWHERE)]
 
 
 def sheet_files(root):
@@ -592,11 +605,11 @@ def kicad_svgs(root):
             whole = re.sub(r'<(title|desc)>.*?</\1>', '', whole, flags=re.S)
             whole = re.sub(r'<text[^>]*opacity="0"[^>]*>.*?</text>', '', whole, flags=re.S)
             whole = re.sub(r'(\d+\.\d\d)\d+', r'\1', whole)
-            for title, top, end in figures_on(tree) if file != root else [(None, -1e9, 1e9)]:         # the first page only lists them
-                text, box = whole, drawn_box(tree, top, end)
+            for title, area in figures_on(tree) if file != root else [(None, EVERYWHERE)]:         # the first page only lists them
+                text, box = whole, drawn_box(tree, area)
                 if box and m:
                     w, h = map(float, m[1].split()[2:])
-                    x0, y0, x1, y1 = max(0, box[0]), max(0, box[1], top + 3), min(w, box[2]), min(h, box[3])
+                    x0, y0, x1, y1 = max(0, box[0], area[0]), max(0, box[1], area[1] + 3), min(w, box[2], area[2]), min(h, box[3])
                     head = f'<svg class="sheet" xmlns="http://www.w3.org/2000/svg" viewBox="{x0:.2f} {y0:.2f} {x1 - x0:.2f} {y1 - y0:.2f}" style="width:{min(100, (x1 - x0) / 1.7):.0f}%; max-height:{min(205, max(80, 0.75 * (y1 - y0))):.0f}mm">'
                     text = head + text[text.index('>') + 1:]
                 out[title or name] = text
