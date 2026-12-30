@@ -1,6 +1,6 @@
 # Relay node (made-up)
 
-The layout table of a 13-part, two-layer board, for `scripts/pcb_tool.py`. The schematic, netlist and spec are in
+The layout table of a 13-part, two-layer board, for `plugin/scripts/pcb_tool.py`. The schematic, netlist and spec are in
 `evals/fixtures/relay-node`. To draw it:
 ```
 cp -r evals/fixtures/relay-node /tmp/relay && cp examples/relay-node/*.toml /tmp/relay/design/ && cd /tmp/relay

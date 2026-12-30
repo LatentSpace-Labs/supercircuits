@@ -1,6 +1,6 @@
 # Supercircuits process reference
 
-Version 0.34.0 (beta), 2026-12-29. A formatted version of this document is in [process-guide.html](process-guide.html).
+Version 0.35.0 (beta), 2026-12-29. A formatted version of this document is in [process-guide.html](process-guide.html).
 
 Supercircuits is a set of 34 agent skills and 24 command-line tools for electronics design. It applies a stage-gated process: an engineer approves the architecture, the design and the plan, the agent executes the plan against machine-run checks, and an engineer decides disposition and release.
 
@@ -173,55 +173,55 @@ Skills load automatically when their conditions apply. The governing requirement
 
 | Skill | Applies to | Governing requirement |
 |---|---|---|
-| [using-supercircuits](../skills/using-supercircuits/SKILL.md) | Any electronics work; loaded at session start | Select the governing skill before replying, asking or reading files |
-| [brainstorming-hardware](../skills/brainstorming-hardware/SKILL.md) | New board, block or feature | No part, schematic, simulation or plan before an architecture is selected and the written design is approved |
-| [writing-hardware-plans](../skills/writing-hardware-plans/SKILL.md) | Approved design without a plan; remaining work altered | Every task states its proof, with the limit, before it starts |
-| [starting-design-work](../skills/starting-design-work/SKILL.md) | Plan approved, first task about to start | Save the state before the work and record the starting check results |
-| [running-plans-with-subagents](../skills/running-plans-with-subagents/SKILL.md) | Plan execution with subagents | Workers run in the background with a time budget; independent review of high-risk tasks, schematic, layout and the whole; only the coordinator writes shared records |
-| [executing-hardware-plans](../skills/executing-hardware-plans/SKILL.md) | Plan execution or resumption in one session | A task closes only through `plan_tool.py done` |
-| [verifying-before-done](../skills/verifying-before-done/SKILL.md) | Any claim of completion or correctness | No claim without a check run on the current files |
-| [receiving-design-reviews](../skills/receiving-design-reviews/SKILL.md) | Review findings received | Verify each finding against datasheet, specification and design before acting |
-| [finishing-design-work](../skills/finishing-design-work/SKILL.md) | All tasks done or held | List every decision, hold and unverified value before offering disposition |
-| [diagnosing-pcb-sessions](../skills/diagnosing-pcb-sessions/SKILL.md) | A session needs a post-mortem | Every finding cites its source line; every number is counted |
+| [using-supercircuits](../plugin/skills/using-supercircuits/SKILL.md) | Any electronics work; loaded at session start | Select the governing skill before replying, asking or reading files |
+| [brainstorming-hardware](../plugin/skills/brainstorming-hardware/SKILL.md) | New board, block or feature | No part, schematic, simulation or plan before an architecture is selected and the written design is approved |
+| [writing-hardware-plans](../plugin/skills/writing-hardware-plans/SKILL.md) | Approved design without a plan; remaining work altered | Every task states its proof, with the limit, before it starts |
+| [starting-design-work](../plugin/skills/starting-design-work/SKILL.md) | Plan approved, first task about to start | Save the state before the work and record the starting check results |
+| [running-plans-with-subagents](../plugin/skills/running-plans-with-subagents/SKILL.md) | Plan execution with subagents | Workers run in the background with a time budget; independent review of high-risk tasks, schematic, layout and the whole; only the coordinator writes shared records |
+| [executing-hardware-plans](../plugin/skills/executing-hardware-plans/SKILL.md) | Plan execution or resumption in one session | A task closes only through `plan_tool.py done` |
+| [verifying-before-done](../plugin/skills/verifying-before-done/SKILL.md) | Any claim of completion or correctness | No claim without a check run on the current files |
+| [receiving-design-reviews](../plugin/skills/receiving-design-reviews/SKILL.md) | Review findings received | Verify each finding against datasheet, specification and design before acting |
+| [finishing-design-work](../plugin/skills/finishing-design-work/SKILL.md) | All tasks done or held | List every decision, hold and unverified value before offering disposition |
+| [diagnosing-pcb-sessions](../plugin/skills/diagnosing-pcb-sessions/SKILL.md) | A session needs a post-mortem | Every finding cites its source line; every number is counted |
 
 ### Design engineering
 
 | Skill | Applies to | Governing requirement |
 |---|---|---|
-| [selecting-components](../skills/selecting-components/SKILL.md) | Part selection, substitution or second source | Datasheet, derating, lifecycle and stock checked before a part enters the BOM |
-| [design-ledger](../skills/design-ledger/SKILL.md) | A value shared by two artifacts | Shared values live in the ledger; the checker proves agreement |
-| [verifying-by-analysis](../skills/verifying-by-analysis/SKILL.md) | Any calculation or simulation that will be relied on | Limit and prediction written first; model validated on a known case; each metric shown to fail |
-| [capturing-schematics](../skills/capturing-schematics/SKILL.md) | Schematic capture or comparison | Every pin tabulated from its datasheet before drawing; netlist must match the table |
-| [layout-for-performance](../skills/layout-for-performance/SKILL.md) | Placement, routing, stackup, parasitic extraction | Every assumed parasitic becomes a constraint, then an extracted value |
-| [laying-out-boards](../skills/laying-out-boards/SKILL.md) | Board placement, routing, silkscreen; checking a supplied board | Every layout decision tabulated before copper is drawn; board check at 0 FAIL and both sides inspected |
-| [managing-design-changes](../skills/managing-design-changes/SKILL.md) | Any change after a baseline | Impact list first; affected checks re-run before a new revision |
+| [selecting-components](../plugin/skills/selecting-components/SKILL.md) | Part selection, substitution or second source | Datasheet, derating, lifecycle and stock checked before a part enters the BOM |
+| [design-ledger](../plugin/skills/design-ledger/SKILL.md) | A value shared by two artifacts | Shared values live in the ledger; the checker proves agreement |
+| [verifying-by-analysis](../plugin/skills/verifying-by-analysis/SKILL.md) | Any calculation or simulation that will be relied on | Limit and prediction written first; model validated on a known case; each metric shown to fail |
+| [capturing-schematics](../plugin/skills/capturing-schematics/SKILL.md) | Schematic capture or comparison | Every pin tabulated from its datasheet before drawing; netlist must match the table |
+| [layout-for-performance](../plugin/skills/layout-for-performance/SKILL.md) | Placement, routing, stackup, parasitic extraction | Every assumed parasitic becomes a constraint, then an extracted value |
+| [laying-out-boards](../plugin/skills/laying-out-boards/SKILL.md) | Board placement, routing, silkscreen; checking a supplied board | Every layout decision tabulated before copper is drawn; board check at 0 FAIL and both sides inspected |
+| [managing-design-changes](../plugin/skills/managing-design-changes/SKILL.md) | Any change after a baseline | Impact list first; affected checks re-run before a new revision |
 
 ### Circuit domains
 
 | Skill | Applies to | Governing requirement |
 |---|---|---|
-| [designing-power-converters](../skills/designing-power-converters/SKILL.md) | DC-DC converter stages | No value in the schematic with a FAIL or an undeclared UNVERIFIED row |
-| [designing-gate-drive-and-pulsed-current](../skills/designing-gate-drive-and-pulsed-current/SKILL.md) | Gate drives and pulsed-current stages | Device data from datasheets; every assumed inductance is a layout constraint with a measurement |
-| [designing-for-high-voltage-and-emc](../skills/designing-for-high-voltage-and-emc/SKILL.md) | Above about 60 V, isolation, EMC requirements | Limits cite the standard, edition and table; estimated emissions are not margin |
-| [designing-input-protection](../skills/designing-input-protection/SKILL.md) | Power inputs and external ports | Every threat cites clause, level and source impedance; a part substitution is requalified |
-| [designing-analog-front-ends](../skills/designing-analog-front-ends/SKILL.md) | Sensing, amplification, references, ADC inputs | Every error term is sourced; calibration does not remove drift |
-| [designing-processor-support-circuits](../skills/designing-processor-support-circuits/SKILL.md) | Clock, reset, sequencing, straps, pin map | Every limit cites the device part number and datasheet revision |
-| [defining-firmware-and-operation](../skills/defining-firmware-and-operation/SKILL.md) | Operating states, faults, settings, protocol, firmware brief | Every state answers every event before the description leaves the project |
-| [designing-enclosures](../skills/designing-enclosures/SKILL.md) | Box, cutouts, sealing, earthing, drilling drawings | No box ordered or hole drilled before the fit check has no open row |
-| [designing-heat-paths](../skills/designing-heat-paths/SKILL.md) | Heatsink, sealed box, baseplate, touch temperature | A hand calculation passes only with the policy margin left; every watt has a path |
-| [designing-test-fixtures](../skills/designing-test-fixtures/SKILL.md) | Optional, on the engineer's request: probes, plates, end-of-line test steps, proving the fixture | Offered with a recommendation, built only after a yes; probe access checked before the board is ordered |
-| [designing-interfaces-and-connectors](../skills/designing-interfaces-and-connectors/SKILL.md) | Off-board and board-to-board links | Both ends and the cable are defined before a decision |
-| [designing-power-distribution](../skills/designing-power-distribution/SKILL.md) | Decoupling, planes, grounding | Capacitance entered at DC bias; assumed mounted ESL is a layout constraint |
+| [designing-power-converters](../plugin/skills/designing-power-converters/SKILL.md) | DC-DC converter stages | No value in the schematic with a FAIL or an undeclared UNVERIFIED row |
+| [designing-gate-drive-and-pulsed-current](../plugin/skills/designing-gate-drive-and-pulsed-current/SKILL.md) | Gate drives and pulsed-current stages | Device data from datasheets; every assumed inductance is a layout constraint with a measurement |
+| [designing-for-high-voltage-and-emc](../plugin/skills/designing-for-high-voltage-and-emc/SKILL.md) | Above about 60 V, isolation, EMC requirements | Limits cite the standard, edition and table; estimated emissions are not margin |
+| [designing-input-protection](../plugin/skills/designing-input-protection/SKILL.md) | Power inputs and external ports | Every threat cites clause, level and source impedance; a part substitution is requalified |
+| [designing-analog-front-ends](../plugin/skills/designing-analog-front-ends/SKILL.md) | Sensing, amplification, references, ADC inputs | Every error term is sourced; calibration does not remove drift |
+| [designing-processor-support-circuits](../plugin/skills/designing-processor-support-circuits/SKILL.md) | Clock, reset, sequencing, straps, pin map | Every limit cites the device part number and datasheet revision |
+| [defining-firmware-and-operation](../plugin/skills/defining-firmware-and-operation/SKILL.md) | Operating states, faults, settings, protocol, firmware brief | Every state answers every event before the description leaves the project |
+| [designing-enclosures](../plugin/skills/designing-enclosures/SKILL.md) | Box, cutouts, sealing, earthing, drilling drawings | No box ordered or hole drilled before the fit check has no open row |
+| [designing-heat-paths](../plugin/skills/designing-heat-paths/SKILL.md) | Heatsink, sealed box, baseplate, touch temperature | A hand calculation passes only with the policy margin left; every watt has a path |
+| [designing-test-fixtures](../plugin/skills/designing-test-fixtures/SKILL.md) | Optional, on the engineer's request: probes, plates, end-of-line test steps, proving the fixture | Offered with a recommendation, built only after a yes; probe access checked before the board is ordered |
+| [designing-interfaces-and-connectors](../plugin/skills/designing-interfaces-and-connectors/SKILL.md) | Off-board and board-to-board links | Both ends and the cable are defined before a decision |
+| [designing-power-distribution](../plugin/skills/designing-power-distribution/SKILL.md) | Decoupling, planes, grounding | Capacitance entered at DC bias; assumed mounted ESL is a layout constraint |
 
 ### Review, release and test
 
 | Skill | Applies to | Governing requirement |
 |---|---|---|
-| [running-design-reviews](../skills/running-design-reviews/SKILL.md) | Architecture, schematic, layout, DFx or compliance review | Automated checks clean first; every checklist item answered with evidence |
-| [documenting-the-design](../skills/documenting-the-design/SKILL.md) | ICD, design description, VCRM, CDRL deliverables | Every value carries a citation; the document names its baseline |
-| [releasing-for-fabrication](../skills/releasing-for-fabrication/SKILL.md) | Order, release or hand-off | Fresh evidence for every gate line, or an exception by a named person |
-| [planning-bringup-and-test](../skills/planning-bringup-and-test/SKILL.md) | Test planning, bring-up, EVT, DVT, PVT | Every requirement has a test, limit, setup and predicted value before boards arrive |
-| [debugging-hardware](../skills/debugging-hardware/SKILL.md) | Measurement or analysis disagrees with prediction | No part swap, rework or model change before the root cause is evidenced |
+| [running-design-reviews](../plugin/skills/running-design-reviews/SKILL.md) | Architecture, schematic, layout, DFx or compliance review | Automated checks clean first; every checklist item answered with evidence |
+| [documenting-the-design](../plugin/skills/documenting-the-design/SKILL.md) | ICD, design description, VCRM, CDRL deliverables | Every value carries a citation; the document names its baseline |
+| [releasing-for-fabrication](../plugin/skills/releasing-for-fabrication/SKILL.md) | Order, release or hand-off | Fresh evidence for every gate line, or an exception by a named person |
+| [planning-bringup-and-test](../plugin/skills/planning-bringup-and-test/SKILL.md) | Test planning, bring-up, EVT, DVT, PVT | Every requirement has a test, limit, setup and predicted value before boards arrive |
+| [debugging-hardware](../plugin/skills/debugging-hardware/SKILL.md) | Measurement or analysis disagrees with prediction | No part swap, rework or model change before the root cause is evidenced |
 
 ## Design records
 

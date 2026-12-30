@@ -13,4 +13,4 @@ triggering is part of the result. Run with every model the team uses.
 Record results in `evals/results/<date>-<model>.md`: scenario, baseline behaviour, with-skill
 behaviour, pass/fail, and any new rationalization to add to a red-flags table.
 
-The scripts have unit tests: `python3 -m unittest discover -s scripts/tests`.
+The scripts have unit tests: `python3 -m unittest discover -s tests`.

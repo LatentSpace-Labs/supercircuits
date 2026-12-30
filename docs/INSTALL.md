@@ -37,7 +37,7 @@ use it.
 5. With git, turn on updates: run `/plugin`, open **Marketplaces**, select `latentspace-hardware`, and
    turn on auto-update. To update by hand instead, run
    `/plugin marketplace update latentspace-hardware`. A new release reaches you when the
-   version in `.claude-plugin/plugin.json` changes.
+   version in `plugin/.claude-plugin/plugin.json` changes.
 
 ### Or register it once per design folder (teams that keep designs in git)
 From a shell in the design folder, run:
@@ -52,10 +52,11 @@ the plugin with step 4's second command.
 Start a session in any folder and say: "I want a small board that switches a 24 V fan when a room gets
 hot." The agent should reply with one question, about why you want it or what happens when it fails.
 A list of questions, or a part number, means the starter skill did not load: check `/plugin`. To turn the
-starter off on a machine that never does hardware, set `SUPERCIRCUITS_OFF=1`. To run the plugin's own tests:
+starter off for a project that is not hardware, turn the plugin off there: in its `.claude/settings.json`,
+`"enabledPlugins": {"supercircuits@latentspace-hardware": false}`. To run the plugin's own tests:
 ```
 cd ~/.claude/plugins/marketplaces/latentspace-hardware   # path can differ; /plugin shows it
-python3 -m unittest discover -s scripts/tests
+python3 -m unittest discover -s tests
 ```
 
 ## 2. Setting up a design folder
@@ -121,7 +122,7 @@ themselves need only Python 3.11+.
 
 ## 4. claude.ai (chat and projects)
 1. Build the skill zips from a clone of the repository:
-   `python3 scripts/package_skills.py --out dist`. Each zip contains the skill plus copies of
+   `python3 tools/package_skills.py --out dist`. Each zip contains the skill plus copies of
    `scripts/` and `templates/`, so the code sandbox can run the checkers.
 2. Upload them in claude.ai under Settings > Capabilities > Skills, with code execution turned
    on. Start with `using-supercircuits` and the skills your board needs.
@@ -136,7 +137,7 @@ themselves need only Python 3.11+.
   results; without one, those rows stay "unverified".
 - **SPICE** (an LTspice or ngspice MCP). Used for vendor models in verifying-by-analysis.
 - **KiCad MCP.** Optional; `kicad-cli` (KiCad 8 or newer) covers ERC, DRC and exports.
-See `skills/using-supercircuits/references/environments.md`.
+See `plugin/skills/using-supercircuits/references/environments.md`.
 
 ## 6. Ground rules for the team
 - Numbers come from files, not chat. A value used twice goes into `design/ledger.toml`.

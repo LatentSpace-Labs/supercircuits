@@ -3,7 +3,7 @@ name: release
 on:
   push:
     branches: [main]
-    paths: [.claude-plugin/plugin.json]
+    paths: [plugin/.claude-plugin/plugin.json]
   workflow_dispatch:
 permissions:
   contents: write

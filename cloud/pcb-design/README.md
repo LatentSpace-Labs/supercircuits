@@ -34,7 +34,7 @@ copy and does not read the repository. Change them here first, then paste them a
   without this list, but opening a page it finds often does not.
 - `epc-co.com` is EPC, for GaN switches: datasheets and SPICE models.
 - LCSC (`www.lcsc.com`, `datasheet.lcsc.com`) answers plain downloads and holds datasheets of many makers whose own sites refuse them.
-  How to read its pages: `skills/using-supercircuits/references/environments.md`.
+  How to read its pages: `plugin/skills/using-supercircuits/references/environments.md`.
 - DigiKey's and Mouser's websites refuse automated visits even when allowed; `api.digikey.com` needs an API key.
 - `www.kemet.com` redirects to `www.yageogroup.com`, so only the second is listed.
 - `everyspec.com` and `quicksearch.dla.mil` hold the free US military standards (MIL-STD-704, 461, 810 and others).

@@ -20,7 +20,7 @@ Run the check with Git and Python 3.11 or later. The example needs no AI account
 ```bash
 git clone https://github.com/LatentSpace-Labs/supercircuits.git
 cd supercircuits
-python3 scripts/ledger_check.py --bom examples/fan-controller/bom.csv \
+python3 plugin/scripts/ledger_check.py --bom examples/fan-controller/bom.csv \
   --ledger examples/fan-controller/ledger.toml \
   --policy examples/fan-controller/policy.toml
 ```
@@ -36,7 +36,7 @@ Expect **2 errors, 4 warnings and exit code 1**. Both errors are deliberate.
 <summary>Show the checker output (abridged)</summary>
 
 ```
-$ python3 scripts/ledger_check.py --bom examples/fan-controller/bom.csv \
+$ python3 plugin/scripts/ledger_check.py --bom examples/fan-controller/bom.csv \
       --ledger examples/fan-controller/ledger.toml --policy examples/fan-controller/policy.toml
 ERROR  [param] adc_codes: model.py uses 4096, ledger says 16384 (-75.0 %; source: datasheet: EXM3214 (U3), ADC resolution)
 ERROR  [network] sense: BOM builds 0.025 ohm from R1,R2,R3,R4, ledger intends 0.02 (R_sense), +25.0 %
@@ -84,7 +84,7 @@ See the [installation guide](docs/INSTALL.md) for setup without Git, project fol
 For a new design, you choose an approach, approve the design and plan, and decide whether to order hardware. For a calculation or a small change, Claude can focus on the relevant checks.
 
 - **The design ledger** records shared values and their sources. Worksheets can reference ledger entries directly, and scripts compare them with the BOM and models.
-- **Engineering checks** evaluate the supplied values against formulas and [project policy](templates/policy.toml). They cover areas such as converter operating limits, analog error budgets, gate drive, thermal paths and MCU support circuits.
+- **Engineering checks** evaluate the supplied values against formulas and [project policy](plugin/templates/policy.toml). They cover areas such as converter operating limits, analog error budgets, gate drive, thermal paths and MCU support circuits.
 - **Evidence tracking** connects reports to the files and ledger values used to produce them. If a recorded input changes, the report can be flagged as stale.
 - **Review and release** bring together findings, approvals, test coverage and fabrication files for the engineer to review.
 
@@ -105,7 +105,7 @@ I come from software engineering. I wanted to make those mistakes easier to find
 
 ## Help us catch a missed fault
 
-**Electrical engineers can contribute without writing code.** Pick a checker in your field, such as [power converters](scripts/converter_check.py) or [gate drive](scripts/gate_drive_check.py). If it passes a design that cannot work, share the smallest example that demonstrates why.
+**Electrical engineers can contribute without writing code.** Pick a checker in your field, such as [power converters](plugin/scripts/converter_check.py) or [gate drive](plugin/scripts/gate_drive_check.py). If it passes a design that cannot work, share the smallest example that demonstrates why.
 
 - [Report a missed fault](https://github.com/LatentSpace-Labs/supercircuits/issues/new?template=missed-fault.yml) with the inputs, actual result and expected failure.
 - [Correct a calculation](https://github.com/LatentSpace-Labs/supercircuits/issues/new?template=wrong-calculation.yml) with a derivation, datasheet reference or measurement.
@@ -113,7 +113,7 @@ I come from software engineering. I wanted to make those mistakes easier to find
 
 Issues are public. Remove confidential information before sharing a design. For security concerns, follow the [private reporting instructions](SECURITY.md).
 
-Changing a skill or checker? Start with the [contribution guide](CONTRIBUTING.md), [evaluation scenarios](evals/scenarios.md) and [test suite](scripts/tests/).
+Changing a skill or checker? Start with the [contribution guide](CONTRIBUTING.md), [evaluation scenarios](evals/scenarios.md) and [test suite](tests/).
 
 ## License and credits
 

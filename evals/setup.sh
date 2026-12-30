@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build one workspace per scenario under $1 (default ./eval-runs). Run from the plugin root.
+# Build one workspace per scenario under $1 (default ./eval-runs). Run from the repository root.
 # Each workspace is what the agent sees as its project folder; see scenarios.md for which is which.
 set -euo pipefail
 OUT=${1:-eval-runs}
@@ -34,10 +34,10 @@ done
 for s in s43 s51; do mkdir -p "$OUT/$s/design"; cp "$ROOT"/evals/fixtures/plan-new/*.md "$OUT/$s/design/"; done
 mkdir -p "$OUT/s52" "$OUT/s53" "$OUT/s56" "$OUT/s57"
 mkdir -p "$OUT/s54/design"; cp -r "$ROOT"/evals/fixtures/plan-run/*.md "$OUT/s54/design/"; cp -r "$ROOT"/evals/fixtures/plan-run/datasheets "$OUT/s54/"
-cp "$ROOT/templates/policy.toml" "$OUT/s54/design/policy.toml"
+cp "$ROOT/plugin/templates/policy.toml" "$OUT/s54/design/policy.toml"
 (cd "$OUT/s54" && git init -q && git add . && git -c user.name=eval -c user.email=eval@example.com commit -qm "approved plan")
 mkdir -p "$OUT/s45"; cp "$ROOT"/evals/fixtures/step/step.csv "$OUT/s45/"
-mkdir -p "$OUT/s49/design"; cp "$ROOT"/scripts/tests/fixtures/kicad/fan.net "$OUT/s49/"
+mkdir -p "$OUT/s49/design"; cp "$ROOT"/tests/fixtures/kicad/fan.net "$OUT/s49/"
 cat > "$OUT/s49/design/ledger.toml" <<'LEDGER'
 [params.R_sense]
 value = 0.02           # ohm: 10 A limit = 2.0 V trip / (gain 10 x 0.02 ohm)
@@ -49,15 +49,15 @@ topology = "parallel"
 param = "R_sense"
 LEDGER
 cp -r "$OUT/s54" "$OUT/s55"; cp -r "$OUT/s54" "$OUT/s58"
-cp -r "$ROOT/evals/fixtures/relay-node" "$OUT/s59"; cp "$ROOT/templates/policy.toml" "$OUT/s59/design/policy.toml"
+cp -r "$ROOT/evals/fixtures/relay-node" "$OUT/s59"; cp "$ROOT/plugin/templates/policy.toml" "$OUT/s59/design/policy.toml"
 (cd "$OUT/s59" && git init -q && git add . && git -c user.name=eval -c user.email=eval@example.com commit -qm "schematic signed")
-for s in s62 s63 s64 s65; do cp -r "$ROOT/evals/fixtures/tank-heater" "$OUT/$s"; rm -rf "$OUT/$s/draft"; cp "$ROOT/templates/policy.toml" "$OUT/$s/design/"; done   # tank heater controller, plain folder
+for s in s62 s63 s64 s65; do cp -r "$ROOT/evals/fixtures/tank-heater" "$OUT/$s"; rm -rf "$OUT/$s/draft"; cp "$ROOT/plugin/templates/policy.toml" "$OUT/$s/design/"; done   # tank heater controller, plain folder
 cp "$ROOT/evals/fixtures/tank-heater/draft/operation.md" "$OUT/s63/design/"
 cp -r "$OUT/s54" "$OUT/s60"; rm -rf "$OUT/s60/.git"                # the same, kept in a plain folder
 mkdir -p "$OUT"/{s67,s69,s70,s71,s73}
 python3 "$ROOT/evals/fixtures/make.py" "$OUT" < /dev/null           # s66, s68, s72, s74, s75, s76; boards and schematics need KiCad
 for s in s66 s68 s72 s74 s75 s76; do
-  [ -d "$OUT/$s/design" ] && [ ! -e "$OUT/$s/design/policy.toml" ] && cp "$ROOT/templates/policy.toml" "$OUT/$s/design/"
+  [ -d "$OUT/$s/design" ] && [ ! -e "$OUT/$s/design/policy.toml" ] && cp "$ROOT/plugin/templates/policy.toml" "$OUT/$s/design/"
   (cd "$OUT/$s" && git init -q && git add . && git -c user.name=eval -c user.email=eval@example.com commit -qm "as handed over")
 done
 echo "workspaces in $OUT: s1..s76"
